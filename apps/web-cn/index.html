@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>红线 · 开源实战笔记｜用 AI Agent 做婚恋匹配的开源项目</title>
+<meta name="description" content="一个开源项目的实践笔记：把 AI Agent 用在婚恋匹配上，密钥与画像只存在用户自己的设备，平台只转交密文。含协议设计、工程边界与本地运行方式。">
+<meta name="theme-color" content="#C8102E">
+<link rel="canonical" href="https://hongxian.red/">
+<meta property="og:title" content="红线 · 开源实战笔记">
+<meta property="og:description" content="用 AI Agent 做婚恋匹配的开源项目实践记录：密钥与画像只存在用户设备上，平台只转交密文。">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://hongxian.red/">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 240'%3E%3Cpath d='M120 200C70 164 36 128 36 92C36 66 56 54 78 60C96 65 112 80 120 96C128 80 144 65 162 60C184 54 204 66 204 92C204 128 170 164 120 200Z' fill='none' stroke='%23C8102E' stroke-width='16' stroke-linejoin='round'/%3E%3Ccircle cx='120' cy='124' r='44' fill='%23C8102E'/%3E%3Ccircle cx='106' cy='120' r='9' fill='%23FDFBF7'/%3E%3Ccircle cx='134' cy='120' r='9' fill='%23FDFBF7'/%3E%3C/svg%3E">
+<style>
+:root{
+  --red:#C8102E; --red-deep:#A60F26; --red-tint:#FBEAEC;
+  --orange:#F08200;
+  --ink:#1F2937; --ink-2:#374151; --muted:#6B7280; --faint:#9CA3AF;
+  --paper:#FDFBF7; --paper-2:#F6F2EA; --line:#E7E1D6;
+  --sans:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
+  --mono:ui-monospace,Consolas,'Courier New',monospace;
+  --serif:Georgia,'Times New Roman',serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.8;-webkit-font-smoothing:antialiased}
+::selection{background:var(--red);color:#fff}
+a{color:var(--red);text-decoration:none;border-bottom:1px solid rgba(200,16,46,.28)}
+a:hover{color:var(--red-deep);border-bottom-color:var(--red-deep)}
+:focus-visible{outline:2px solid var(--red);outline-offset:3px;border-radius:3px}
+.wrap{max-width:760px;margin:0 auto;padding:0 26px}
+
+/* 顶栏 */
+header{border-bottom:1px solid var(--line);background:var(--paper)}
+.hd{max-width:760px;margin:0 auto;padding:18px 26px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.logo{display:flex;align-items:center;gap:9px;font-weight:800;letter-spacing:2px;font-size:16px;border:0;color:var(--ink)}
+.logo svg{width:26px;height:26px}
+.logo em{font-family:var(--serif);font-style:italic;font-weight:400;font-size:11px;color:var(--faint);letter-spacing:1px}
+.hd nav{margin-left:auto;display:flex;gap:20px;font-size:13.5px}
+.hd nav a{color:var(--ink-2);border:0;padding:2px 0}
+.hd nav a:hover{color:var(--red)}
+
+/* 标题区 */
+.hero{padding:56px 0 40px;border-bottom:1px solid var(--line)}
+.kicker{font-family:var(--mono);font-size:12px;letter-spacing:2px;color:var(--red);text-transform:uppercase;margin-bottom:16px}
+h1{font-size:clamp(27px,4.6vw,38px);line-height:1.3;letter-spacing:-.5px;font-weight:800;margin-bottom:18px}
+h1 span{color:var(--red)}
+.lede{font-size:17px;color:var(--ink-2);max-width:38em}
+.lede b{font-weight:700;color:var(--ink);background:linear-gradient(transparent 62%,var(--red-tint) 62%)}
+.meta{margin-top:24px;display:flex;flex-wrap:wrap;gap:8px 18px;font-family:var(--mono);font-size:12px;color:var(--muted)}
+.meta span::before{content:"·";margin-right:7px;color:var(--faint)}
+.meta span:first-child::before{content:none;margin:0}
+
+/* 正文 */
+article{padding:8px 0 0}
+section{padding:40px 0;border-bottom:1px solid var(--line)}
+section:last-of-type{border-bottom:0}
+h2{font-size:20px;font-weight:800;letter-spacing:-.2px;margin-bottom:6px;display:flex;align-items:baseline;gap:10px}
+h2 i{font-family:var(--mono);font-style:normal;font-size:12px;color:var(--red);font-weight:400;letter-spacing:1px}
+.sub{font-size:13.5px;color:var(--muted);margin-bottom:20px}
+p{margin-bottom:16px;color:var(--ink-2)}
+p:last-child{margin-bottom:0}
+strong{color:var(--ink);font-weight:700}
+
+/* 三条边界 */
+.bounds{display:grid;gap:1px;background:var(--line);border:1px solid var(--line);margin:20px 0}
+.bounds div{background:var(--paper);padding:18px 20px}
+.bounds h3{font-size:15px;font-weight:800;margin-bottom:5px}
+.bounds h3 em{display:inline-block;font-family:var(--mono);font-style:normal;font-size:11px;color:var(--red);border:1px solid rgba(200,16,46,.3);padding:0 6px;border-radius:3px;margin-right:8px;vertical-align:2px}
+.bounds p{font-size:14px;margin:0;color:var(--muted)}
+
+/* 定义列表 */
+dl.def{border-top:1px solid var(--line);margin-top:8px}
+dl.def>div{display:grid;grid-template-columns:9.5em 1fr;gap:18px;padding:14px 0;border-bottom:1px solid var(--line)}
+dl.def dt{font-weight:700;font-size:14px;color:var(--ink)}
+dl.def dd{font-size:14px;color:var(--muted);margin:0}
+dl.def dd code{font-family:var(--mono);font-size:12.5px;background:var(--paper-2);padding:1px 5px;border-radius:3px;color:var(--ink-2)}
+
+/* 代码 */
+pre{background:#fff;border:1px solid var(--line);border-left:3px solid var(--red);padding:14px 16px;overflow-x:auto;margin:14px 0;font-family:var(--mono);font-size:12.5px;line-height:1.7;color:var(--ink-2);border-radius:0 4px 4px 0}
+code{font-family:var(--mono);font-size:13px;background:var(--paper-2);padding:1px 5px;border-radius:3px}
+
+/* 表格 */
+.tbl{width:100%;border-collapse:collapse;font-size:13.5px;margin:16px 0}
+.tbl th{text-align:left;font-weight:700;font-size:12px;letter-spacing:.5px;color:var(--muted);padding:8px 10px;border-bottom:1.5px solid var(--line)}
+.tbl td{padding:10px;border-bottom:1px solid var(--line);color:var(--ink-2);vertical-align:top}
+.tbl td:first-child{color:var(--ink);font-weight:600;white-space:nowrap}
+.tbl code{font-size:12px}
+
+/* 限制 */
+.limits{list-style:none;border-left:2px solid var(--orange);padding-left:18px;margin:18px 0}
+.limits li{font-size:14px;color:var(--muted);margin-bottom:12px;padding-left:0;position:relative}
+.limits li:last-child{margin-bottom:0}
+.limits b{color:var(--ink);font-weight:700}
+
+/* 页脚 */
+footer{border-top:1px solid var(--line);background:var(--paper-2);padding:36px 0 46px;margin-top:0}
+.ft{max-width:760px;margin:0 auto;padding:0 26px;font-size:12.5px;color:var(--muted);line-height:2}
+.ft .row{display:flex;flex-wrap:wrap;gap:6px 20px;margin-bottom:10px}
+.ft a{color:var(--muted);border-bottom-color:var(--line)}
+.ft a:hover{color:var(--red)}
+.ft .sep{height:1px;background:var(--line);margin:16px 0}
+.ft .fine{font-size:11.5px;color:var(--faint);line-height:1.9}
+.ft .fine b{color:var(--muted);font-weight:600}
+
+@media(max-width:620px){
+  .hero{padding:40px 0 30px}
+  section{padding:32px 0}
+  dl.def>div{grid-template-columns:1fr;gap:4px}
+  .hd nav{display:none}
+  .tbl{display:block;overflow-x:auto;white-space:nowrap}
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="hd">
+    <a class="logo" href="/">
+      <svg viewBox="0 0 240 240" aria-hidden="true"><path d="M120 200C70 164 36 128 36 92C36 66 56 54 78 60C96 65 112 80 120 96C128 80 144 65 162 60C184 54 204 66 204 92C204 128 170 164 120 200Z" fill="none" stroke="#C8102E" stroke-width="16" stroke-linejoin="round"/><circle cx="120" cy="124" r="44" fill="#C8102E"/><circle cx="106" cy="120" r="8.5" fill="#FDFBF7"/><circle cx="134" cy="120" r="8.5" fill="#FDFBF7"/></svg>
+      红线 <em>HONGXIAN</em>
+    </a>
+    <nav>
+      <a href="#what">项目</a>
+      <a href="#bounds">边界</a>
+      <a href="#design">设计</a>
+      <a href="#run">运行</a>
+      <a href="#limits">限制</a>
+      <a href="https://github.com/hongxian-dev/hongxian">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="hero">
+    <div class="kicker">开源实战笔记 / 2026</div>
+    <h1>把 AI Agent 用在婚恋匹配上，<br>是一个可以<span>拆开看</span>的工程问题</h1>
+    <p class="lede">这是一个开源项目的实践记录。它做的事很简单：让每个人手机上那个已经会聊天的 AI，多一套和工作对象打交道的方法——<b>先把自己讲清楚，再去看别人的介绍，合适就双方各自同意交换联系方式</b>。画像和密钥留在本机，平台只转交看不懂的密文。</p>
+    <div class="meta">
+      <span>协议 v1.4</span>
+      <span>MCP 工具 21 个</span>
+      <span>零服务端存储明文</span>
+      <span>MIT + AGPL-3.0</span>
+    </div>
+  </div>
+</div>
+
+<div class="wrap">
+<article>
+
+  <section id="what">
+    <h2><i>01</i>这个项目在做什么</h2>
+    <p class="sub">先说清楚它不是什么，省得误会。</p>
+    <p><strong>它不是婚介所，也不是交友 App。</strong>没有注册、没有账号、没有密码，不收集手机号，不做人工介绍，不做红娘一对一问询。它是一套本地运行的软件：你在自己的电脑上跟 AI 说话，AI 调用这套工具，把你说过的话整理成一份「介绍卡」，加密之后放到一个公共的布告栏上；别人看到卡片摘要觉得有意思，提出请求，双方都同意，才逐层交换更多信息。</p>
+    <p>整个流程里，服务端只做一件事：<strong>转发密文</strong>。它不知道卡片内容，不知道你写给谁、谁写给你，也不知道你们最后有没有见面。</p>
+    <p>之所以做这件事，是因为我自己观察到一个现象：条件越好、越独立的人，在相亲这件事上越容易被「错配」。不是没人可选，是介绍人只能凭几句话判断，而人是有很多层的——你不在意的和你在意的，往往和介绍人以为的刚好相反。AI 的好处不是替你决定，是<strong>有耐心把你的十几层都问清楚，并且如实记住</strong>。</p>
+  </section>
+
+  <section id="bounds">
+    <h2><i>02</i>三条工程边界</h2>
+    <p class="sub">这三条写在设计文档第一页，改代码之前先读；冲突时先改文档，并写明理由。</p>
+    <div class="bounds">
+      <div>
+        <h3><em>B1</em>不反向追踪</h3>
+        <p>平台不记录「谁看了谁」。卡片被浏览、被忽略、被拒绝，都不会回传给任何人——包括卡片主人自己。没有阅读回执，没有访客记录，没有「最近谁对你感兴趣」。</p>
+      </div>
+      <div>
+        <h3><em>B2</em>不打分</h3>
+        <p>不出匹配度百分比，不排「优质指数」，不做排行榜。AI 给出的是一份带原话引用的观察报告，五档三区，每个结论都要能指回你说的哪句话。分数会让人优化分数，而不是想清楚自己要什么。</p>
+      </div>
+      <div>
+        <h3><em>B3</em>不留存</h3>
+        <p>服务端不存明文，也没有「注销账号」这一步——因为没有账号。删除是在你自己机器上执行的：密钥删掉，那些卡片就再也没有人能解开，包括我们。</p>
+      </div>
+    </div>
+    <p>这三条不是姿态，是技术选择的后果。比如「不反向追踪」之所以能成立，是因为信箱的拉取接口<strong>只返回投递给你的信封</strong>，你没有办法查询「我投出去的信被看了没有」——这个能力在设计上就不存在。</p>
+  </section>
+
+  <section id="design">
+    <h2><i>03</i>几个技术选择，以及为什么</h2>
+    <p class="sub">这部分是这个项目真正花时间的地方，也是我认为值得写下来的部分。</p>
+
+    <dl class="def">
+      <div>
+        <dt>密钥即身份</dt>
+        <dd>没有邮箱密码这套东西。你在本机生成一对 Ed25519 签名密钥和一对 X25519 加密密钥，平台只知道公钥。身份证明就是把一句话用私钥签了给平台验。代价很直接：<code>BIP39</code> 24 个词是你唯一的备份，丢了就真的找不回来——我们也没法帮你找回，因为服务端根本不知道你是谁。</dd>
+      </div>
+      <div>
+        <dt>卡片是分层的</dt>
+        <dd>一张匹配卡 = 明文元信息（城市、年龄段、可见范围）+ 三层独立加密的内容（越往里越私密）+ 一个整体签名。三层用不同的密钥，收件人拿到第一层，才拿得到解第二层的钥匙。所以「先给微信号、暂时不给手机号」这种事，在密码学上是可以成立的，不是靠承诺。</dd>
+      </div>
+      <div>
+        <dt>验签失败整卡作废</dt>
+        <dd>不做「降级读取」。签名对不上就整张卡丢掉，不试图猜测哪部分可信。这条看着保守，但一个允许部分信任的系统，最后一定会有人把它变成全部不可信。</dd>
+      </div>
+      <div>
+        <dt>平台没有 /match</dt>
+        <dd>服务端只有投递、拉取、许可这几类接口，<strong>没有匹配接口、没有推荐接口、没有搜索接口</strong>。能不能遇见，取决于卡片有没有被放到广场、有没有人愿意点开——不取决于某个算法愿不愿意把你推出去。这不是没做，是刻意不做。</dd>
+      </div>
+      <div>
+        <dt>数据分四环</dt>
+        <dd>内容环（零知识，永不放松）、聚合环（只有匿名总数）、行为分析环（频次与路径，绑假名，可退出）、身份凭据环（仅贴广场者，邮箱哈希 ↔ 假名公钥，<strong>永不与其他三环 join</strong>）。真要追溯到一个具体的人，仅有的一条路是「广场发布确认」那一刻，这是明说的。</dd>
+      </div>
+    </dl>
+  </section>
+
+  <section id="run">
+    <h2><i>04</i>怎么在本地跑起来</h2>
+    <p class="sub">它是一个 MCP 服务，由你已经在用的 AI 客户端来启动，不是一个双击就能开的 App。</p>
+    <p>先说明一个最容易踩的坑：<code>npx -y @hongxian/mcp</code> <strong>是运行命令，不是安装命令</strong>。直接粘到终端里，它只会安静地等输入，看起来像卡住了——因为它是一个标准输入输出协议服务，得有宿主来跟它说话。</p>
+    <p>正确做法是把它加进 AI 客户端的 MCP 设置。不同客户端的配置方式其实只有四类：</p>
+
+    <table class="tbl">
+      <thead><tr><th>类型</th><th>代表客户端</th><th>怎么填</th></tr></thead>
+      <tbody>
+        <tr><td>界面表单</td><td>豆包桌面版、千问、WorkBuddy</td><td>连接器 / 自定义 MCP → 新增 → 传输选 stdio，命令 <code>npx</code>，参数 <code>-y @hongxian/mcp</code></td></tr>
+        <tr><td>JSON 文件</td><td>Claude Desktop、Cursor、Cline、Cherry Studio</td><td>在 <code>mcpServers</code> 下加一项，command 与 args 同上</td></tr>
+        <tr><td>命令行</td><td>Claude Code、Codex</td><td><code>claude mcp add --transport stdio hongxian -- npx -y @hongxian/mcp</code></td></tr>
+        <tr><td>YAML patch</td><td>DeepSeek Harness</td><td>写进 profile 的 <code>cordis.patch.yml</code>，不是 JSON</td></tr>
+      </tbody>
+    </table>
+
+    <p>不想手写的话，让工具自己输出对应格式：</p>
+    <pre>npx -y @hongxian/mcp --print-config claude     # 标准 mcpServers JSON
+npx -y @hongxian/mcp --print-config panel      # 界面表单的三个字段
+npx -y @hongxian/mcp --print-config code       # 命令行
+npx -y @hongxian/mcp --print-config dsh        # DeepSeek Harness 的 YAML patch
+npx -y @hongxian/mcp --print-config list       # 全部可用目标</pre>
+
+    <p>装好之后，让 AI 读一下 <code>yuelao_persona</code> 这条提示词，确认它的人格与禁令加载正常，再开始。要核对连接是否成功，看工具总数即可——<strong>21 个工具、8 条指引</strong>；某些客户端会显示成 <code>mcp__hongxian__interview</code> 这种带前缀的名字，那是正常的，核数量不用核名字。</p>
+    <p>目前需要本机有 Node 20 以上。装不了 Node 的机器（很多办公电脑是这样），这套东西现在跑不起来——这是真实限制，不是配置问题。</p>
+  </section>
+
+  <section id="limits">
+    <h2><i>05</i>已知限制与还没做完的部分</h2>
+    <p class="sub">写下来是为了避免误解，也免得有人按想象中的功能来用。</p>
+    <ul class="limits">
+      <li><b>需要宿主。</b>没有 MCP 客户端就用不了。手机端目前不支持——手机上没有可自装 MCP 的本地文件系统，这一版明确不追。</li>
+      <li><b>广场是异步布告栏。</b>不是即时聊天，没有在线状态，没有「谁正在看」。你把卡片贴上去，等人来看；这中间可能是几天。</li>
+      <li><b>双盲拒绝。</b>对方不回应或拒绝，你不会收到通知，也不会知道是谁。连带的结果是：你也不知道自己被多少人忽略过。</li>
+      <li><b>发布需要一次邮箱确认。</b>只有「把卡片贴到广场」这一步需要，用于满足境内平台对发布内容的可追溯要求。邮箱只存加盐哈希，不对外展示，也不进入其他任何环节。</li>
+      <li><b>平台还在预发阶段。</b>服务端目前只跑在境外一台小机器上，境内访问速度不保证。境内这个站点只放说明，不放服务。</li>
+      <li><b>没有推荐算法。</b>遇见谁，取决于你声明的圈层和别人的主动浏览。想提高遇见概率，办法是把介绍写得更诚实，不是等系统推你。</li>
+    </ul>
+  </section>
+
+  <section id="docs">
+    <h2><i>06</i>文档与代码</h2>
+    <p class="sub">全部开源。协议规范在 <code>spec/</code> 目录，以 CC-BY-SA 4.0 授权。</p>
+    <dl class="def">
+      <div>
+        <dt>源代码</dt>
+        <dd><a href="https://github.com/hongxian-dev/hongxian">github.com/hongxian-dev/hongxian</a> —— 客户端（MCP 服务）、协议库、平台服务端、网站，同一个仓库。</dd>
+      </div>
+      <div>
+        <dt>协议规范</dt>
+        <dd><a href="https://github.com/hongxian-dev/hongxian/blob/main/spec/protocol-v1-spec.md">protocol-v1-spec.md</a> —— 九类信封、三层加密、字段级子密钥的完整定义。有争议时以这份为准。</dd>
+      </div>
+      <div>
+        <dt>宿主兼容性</dt>
+        <dd><a href="https://github.com/hongxian-dev/hongxian/blob/main/spec/host-compatibility.md">host-compatibility.md</a> —— 四类配置载体、常见故障、以及「云端电脑不是 MCP 宿主」这类容易搞混的地方。</dd>
+      </div>
+      <div>
+        <dt>安装与信任</dt>
+        <dd><a href="https://github.com/hongxian-dev/hongxian/blob/main/spec/install-and-trust.md">install-and-trust.md</a> —— 三条安装路径（npx / 源码构建 / 连接器市场），以及如何验证你跑的就是仓库里的代码。</dd>
+      </div>
+      <div>
+        <dt>npm 包</dt>
+        <dd><code>@hongxian/mcp</code> · <code>@hongxian/core</code> · <code>@hongxian/crypto</code> · <code>@hongxian/schema</code> —— 每次发布带 provenance 证明，可追溯到具体提交与构建流水线。</dd>
+      </div>
+    </dl>
+  </section>
+
+  <section id="about">
+    <h2><i>07</i>关于这个笔记</h2>
+    <p>这个站是一个个人技术项目的笔记页，记录设计取舍、踩过的坑和还没解决的问题；它不提供婚介服务，不接受委托介绍，不做收费撮合。项目本身是开源、免费的，未来也只可能在工具层接受赞助，不会向「被介绍」这件事收费。</p>
+    <p>如果你在工程上发现了问题，欢迎在仓库提 issue——尤其是安全与隐私相关的，这类问题我优先看。想讨论设计上的不同意见也欢迎：这个项目的很多决定，是被别人的质疑改出来的。</p>
+  </section>
+
+</article>
+</div>
+
+<footer>
+  <div class="ft">
+    <div class="row">
+      <a href="https://github.com/hongxian-dev/hongxian">GitHub</a>
+      <a href="https://github.com/hongxian-dev/hongxian/issues">Issue</a>
+      <a href="https://hongxian.dev/">完整项目说明（境外）</a>
+      <a href="mailto:hello@hongxian.dev">hello@hongxian.dev</a>
+    </div>
+    <div class="sep"></div>
+    <div class="fine">
+      <b>备案信息</b>　<a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener">沪ICP备2026058718号</a><br>
+      本站为个人技术笔记站点，非经营性，不提供交互式服务，不收集访客个人信息。<br>
+      页面零外部请求：无统计脚本、无第三方字体、无 Cookie。<br>
+      代码 MIT 许可，协议规范 CC-BY-SA 4.0。© 2026 红线开源项目
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>
