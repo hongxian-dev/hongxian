@@ -28,7 +28,9 @@
     "bump": "node scripts/bump-version.mjs",
     "release:dry": "node scripts/publish-all.mjs --dry-run",
     "release": "node scripts/publish-all.mjs",
-    "prd": "node docs/build-prd-html.mjs"
+    "prd": "node docs/build-prd-html.mjs",
+    "build:notes": "node scripts/build-notes.mjs",
+    "notes:check": "node scripts/build-notes.mjs --check"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

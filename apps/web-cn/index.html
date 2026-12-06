@@ -104,6 +104,19 @@ footer{border-top:1px solid var(--line);background:var(--paper-2);padding:36px 0
 .ft .fine{font-size:11.5px;color:var(--faint);line-height:1.9}
 .ft .fine b{color:var(--muted);font-weight:600}
 
+/* 技术笔记列表 */
+.notes-hd{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-bottom:6px}
+.notes h2{font-size:20px;font-weight:800;letter-spacing:-.2px}
+.notes .cnt{font-family:var(--mono);font-size:11.5px;font-weight:400;color:var(--faint);letter-spacing:1px;margin-left:10px}
+.notes .more{font-size:13.5px;border:0;white-space:nowrap}
+.nlist{list-style:none;margin-top:14px;border-top:1px solid var(--line)}
+.nlist li{border-bottom:1px solid var(--line)}
+.nlist a{display:block;padding:16px 0;border:0;text-decoration:none;transition:color .15s}
+.nlist a:hover .nt{color:var(--red)}
+.nd{display:block;font-family:var(--mono);font-size:11.5px;color:var(--faint);letter-spacing:1px;margin-bottom:4px}
+.nt{display:block;font-size:16px;font-weight:700;color:var(--ink);line-height:1.5;margin-bottom:4px}
+.ns{display:block;font-size:13.5px;color:var(--muted);line-height:1.7}
+
 @media(max-width:620px){
   .hero{padding:40px 0 30px}
   section{padding:32px 0}
@@ -245,8 +258,28 @@ npx -y @hongxian/mcp --print-config list       # 全部可用目标</pre>
     </ul>
   </section>
 
+  <section id="notes">
+<!-- NOTES:START -->
+    <div class="notes">
+      <div class="notes-hd">
+        <h2>技术笔记<span class="cnt">1 篇</span></h2>
+        <a class="more" href="/notes/">全部 →</a>
+      </div>
+      <ul class="nlist">
+      <li>
+        <a href="/notes/2026-12-06-npm-publish-verification.html">
+          <span class="nd">2026.12.06</span>
+          <span class="nt">判断一个包发没发出去，四种办法里三种会骗人</span>
+          <span class="ns">发布后 5 分钟内，npm view、registry 接口和 CI 日志给出的答案可能都是旧的。实测两类资源的缓存头，找出唯一不会骗人的判据，附一份可直接抄的等待脚本。</span>
+        </a>
+      </li>
+      </ul>
+    </div>
+    <!-- NOTES:END -->
+  </section>
+
   <section id="docs">
-    <h2><i>06</i>文档与代码</h2>
+    <h2><i>07</i>文档与代码</h2>
     <p class="sub">全部开源。协议规范在 <code>spec/</code> 目录，以 CC-BY-SA 4.0 授权。</p>
     <dl class="def">
       <div>
@@ -273,7 +306,7 @@ npx -y @hongxian/mcp --print-config list       # 全部可用目标</pre>
   </section>
 
   <section id="about">
-    <h2><i>07</i>关于这个笔记</h2>
+    <h2><i>08</i>关于这个笔记</h2>
     <p>这个站是一个个人技术项目的笔记页，记录设计取舍、踩过的坑和还没解决的问题；它不提供婚介服务，不接受委托介绍，不做收费撮合。项目本身是开源、免费的，未来也只可能在工具层接受赞助，不会向「被介绍」这件事收费。</p>
     <p>如果你在工程上发现了问题，欢迎在仓库提 issue——尤其是安全与隐私相关的，这类问题我优先看。想讨论设计上的不同意见也欢迎：这个项目的很多决定，是被别人的质疑改出来的。</p>
   </section>
