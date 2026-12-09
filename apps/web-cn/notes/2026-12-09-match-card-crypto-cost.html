@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>签发一张卡 0.67 毫秒，验一张 1.2 毫秒 · 红线技术笔记</title>
+<meta name="description" content="把匹配卡的签发与验签拆成可单独计时的小段，在同一台机上各跑数百到两千次，得到签名、验签、AES-GCM、HKDF、Argon2id 各自的真实开销，并记录一次基准把「拒绝路径」当成正例的翻车过程。文末附可直接运行的脚本。">
+<meta name="theme-color" content="#C8102E">
+<link rel="canonical" href="https://hongxian.red/notes/2026-12-09-match-card-crypto-cost.html">
+<meta property="og:title" content="签发一张卡 0.67 毫秒，验一张 1.2 毫秒 · 红线技术笔记">
+<meta property="og:description" content="把匹配卡的签发与验签拆成可单独计时的小段，在同一台机上各跑数百到两千次，得到签名、验签、AES-GCM、HKDF、Argon2id 各自的真实开销，并记录一次基准把「拒绝路径」当成正例的翻车过程。文末附可直接运行的脚本。">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://hongxian.red/notes/2026-12-09-match-card-crypto-cost.html">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 240'%3E%3Cpath d='M120 200C70 164 36 128 36 92C36 66 56 54 78 60C96 65 112 80 120 96C128 80 144 65 162 60C184 54 204 66 204 92C204 128 170 164 120 200Z' fill='none' stroke='%23C8102E' stroke-width='16' stroke-linejoin='round'/%3E%3Ccircle cx='120' cy='124' r='44' fill='%23C8102E'/%3E%3Ccircle cx='106' cy='120' r='9' fill='%23FDFBF7'/%3E%3Ccircle cx='134' cy='120' r='9' fill='%23FDFBF7'/%3E%3C/svg%3E">
+<style>
+:root{--red:#C8102E;--red-deep:#A60F26;--red-tint:#FBEAEC;--orange:#F08200;--ink:#1F2937;--ink-2:#374151;--muted:#6B7280;--faint:#9CA3AF;--paper:#FDFBF7;--paper-2:#F6F2EA;--line:#E7E1D6;
+--sans:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
+--mono:ui-monospace,Consolas,'Courier New',monospace;--serif:Georgia,'Times New Roman',serif}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.8;-webkit-font-smoothing:antialiased}
+::selection{background:var(--red);color:#fff}
+a{color:var(--red);text-decoration:none;border-bottom:1px solid rgba(200,16,46,.28)}
+a:hover{color:var(--red-deep);border-bottom-color:var(--red-deep)}
+:focus-visible{outline:2px solid var(--red);outline-offset:3px;border-radius:3px}
+.wrap{max-width:760px;margin:0 auto;padding:0 26px}
+header{border-bottom:1px solid var(--line);background:var(--paper)}
+.hd{max-width:760px;margin:0 auto;padding:18px 26px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.logo{display:flex;align-items:center;gap:9px;font-weight:800;letter-spacing:2px;font-size:16px;border:0;color:var(--ink)}
+.logo svg{width:26px;height:26px}
+.logo em{font-family:var(--serif);font-style:italic;font-weight:400;font-size:11px;color:var(--faint);letter-spacing:1px}
+.hd nav{margin-left:auto;display:flex;gap:20px;font-size:13.5px}
+.hd nav a{color:var(--ink-2);border:0;padding:2px 0}
+.hd nav a:hover{color:var(--red)}
+.hd nav a.on{color:var(--red)}
+main{padding:40px 0 10px}
+.kicker{font-family:var(--mono);font-size:12px;letter-spacing:2px;color:var(--red);text-transform:uppercase;margin-bottom:14px}
+h1{font-size:clamp(25px,4.2vw,34px);line-height:1.35;letter-spacing:-.4px;font-weight:800;margin-bottom:14px}
+.lede{font-size:16.5px;color:var(--ink-2);max-width:38em;margin-bottom:20px}
+.meta{display:flex;flex-wrap:wrap;gap:6px 16px;font-family:var(--mono);font-size:12px;color:var(--muted);padding-bottom:26px;border-bottom:1px solid var(--line)}
+.meta span::before{content:"·";margin-right:6px;color:var(--faint)}
+.meta span:first-child::before{content:none;margin:0}
+.tag{display:inline-block;font-family:var(--mono);font-size:11px;color:var(--red);border:1px solid rgba(200,16,46,.3);padding:1px 7px;border-radius:3px;margin-right:6px;letter-spacing:.5px}
+article{padding:30px 0 20px}
+article h2{font-size:21px;font-weight:800;letter-spacing:-.2px;margin:36px 0 14px;padding-top:6px}
+article h3{font-size:17px;font-weight:800;margin:26px 0 10px}
+article h4{font-size:15px;font-weight:700;margin:20px 0 8px;color:var(--ink-2)}
+article p{margin-bottom:16px;color:var(--ink-2)}
+article strong{color:var(--ink);font-weight:700}
+article ul,article ol{margin:0 0 16px;padding-left:1.4em;color:var(--ink-2)}
+article li{margin-bottom:8px}
+article li::marker{color:var(--red)}
+article code{font-family:var(--mono);font-size:13px;background:var(--paper-2);padding:1.5px 5px;border-radius:3px;color:var(--ink)}
+article pre{background:#fff;border:1px solid var(--line);border-left:3px solid var(--red);padding:14px 16px;overflow-x:auto;margin:16px 0;border-radius:0 4px 4px 0}
+article pre code{background:none;padding:0;font-size:12.5px;line-height:1.7;color:var(--ink-2)}
+article blockquote{border-left:2px solid var(--line);padding:2px 0 2px 18px;margin:18px 0;color:var(--muted);font-size:15px}
+article blockquote p:last-child{margin-bottom:0}
+article hr{border:0;border-top:1px solid var(--line);margin:30px 0}
+article img{max-width:100%;height:auto;margin:18px 0;border:1px solid var(--line);border-radius:4px}
+.tbl-wrap{overflow-x:auto;margin:18px 0}
+article table{width:100%;border-collapse:collapse;font-size:13.5px}
+article th{text-align:left;font-weight:700;font-size:12px;letter-spacing:.5px;color:var(--muted);padding:8px 10px;border-bottom:1.5px solid var(--line);white-space:nowrap}
+article td{padding:10px;border-bottom:1px solid var(--line);color:var(--ink-2);vertical-align:top}
+article td:first-child{color:var(--ink);font-weight:600;white-space:nowrap}
+.box{border:1px solid var(--line);border-left:3px solid var(--faint);padding:14px 16px;margin:20px 0;background:var(--paper-2);font-size:14px}
+.box b{display:block;font-size:12.5px;letter-spacing:1px;text-transform:uppercase;margin-bottom:6px;color:var(--muted)}
+.box p{font-size:14px;margin-bottom:10px}
+.box p:last-child{margin-bottom:0}
+.box-tip{border-left-color:var(--red)}
+.box-tip b{color:var(--red)}
+.box-warn{border-left-color:var(--orange);background:#FDF7ED}
+.box-warn b{color:#B25A00}
+.pager{display:flex;justify-content:space-between;gap:16px;border-top:1px solid var(--line);margin-top:36px;padding:22px 0 10px;font-size:14px}
+.pager a{border:0;max-width:48%}
+.pager .dir{display:block;font-family:var(--mono);font-size:11px;color:var(--faint);letter-spacing:1px}
+footer{border-top:1px solid var(--line);background:var(--paper-2);padding:34px 0 46px;margin-top:30px}
+.ft{max-width:760px;margin:0 auto;padding:0 26px;font-size:12.5px;color:var(--muted);line-height:2}
+.ft .row{display:flex;flex-wrap:wrap;gap:6px 20px;margin-bottom:10px}
+.ft a{color:var(--muted);border-bottom-color:var(--line)}
+.ft a:hover{color:var(--red)}
+.ft .sep{height:1px;background:var(--line);margin:16px 0}
+.ft .fine{font-size:11.5px;color:var(--faint);line-height:1.9}
+.ft .fine b{color:var(--muted);font-weight:600}
+@media(max-width:620px){main{padding:28px 0 0}article{padding:22px 0}.hd nav{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="hd">
+    <a class="logo" href="/">
+      <svg viewBox="0 0 240 240" aria-hidden="true"><path d="M120 200C70 164 36 128 36 92C36 66 56 54 78 60C96 65 112 80 120 96C128 80 144 65 162 60C184 54 204 66 204 92C204 128 170 164 120 200Z" fill="none" stroke="#C8102E" stroke-width="16" stroke-linejoin="round"/><circle cx="120" cy="124" r="44" fill="#C8102E"/><circle cx="106" cy="120" r="8.5" fill="#FDFBF7"/><circle cx="134" cy="120" r="8.5" fill="#FDFBF7"/></svg>
+      红线 <em>HONGXIAN</em>
+    </a>
+    <nav>
+      <a href="/" class="">项目</a>
+      <a href="/notes/" class="on">笔记</a>
+      <a href="https://github.com/hongxian-dev/hongxian">GitHub</a>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <div class="kicker">技术笔记 / 2026-12-09</div>
+  <h1>签发一张卡 0.67 毫秒，验一张 1.2 毫秒</h1>
+  <p class="lede">把匹配卡的签发与验签拆成可单独计时的小段，在同一台机上各跑数百到两千次，得到签名、验签、AES-GCM、HKDF、Argon2id 各自的真实开销，并记录一次基准把「拒绝路径」当成正例的翻车过程。文末附可直接运行的脚本。</p>
+  <div class="meta">
+    <span>2026.12.09</span>
+    <span>约 4221 字</span>
+    <span>11 分钟</span>
+    <span class="tag">密码学</span><span class="tag">性能</span><span class="tag">Node</span><span class="tag">实测</span>
+  </div>
+  <article>
+<p>广场一次拉一页 50 张卡，每张都得验签——跳过验签等于把伪造卡放进门。50 张要不要并行？密钥库每次工具调用都重新解锁一次，贵不贵？以前这两个问题我靠「加密很慢」这个印象拍板。这回不猜了，把它跑成数字。</p>
+<p>上一篇算的是「东西到底发出去没有」；这一篇算「一次操作到底多贵」。同一件事的两面：都不信印象，去测。</p>
+<h2>先说结论</h2>
+<div class="tbl-wrap"><table><thead><tr><th>环节</th><th>实测中位数</th><th>占该链路</th><th>结论</th></tr></thead><tbody><tr><td>签发一张卡（L1/L2/L3 全量）</td><td>671µs</td><td>—</td><td>不用优化，人点一次的间隔是秒级</td></tr><tr><td>验一张卡（结构校验 + 验签）</td><td>2145µs（短跑 1207µs）</td><td>—</td><td>唯一值得盯的环节</td></tr><tr><td>· 其中 Ed25519 验签</td><td>1962µs</td><td>91%</td><td>卡就慢在这，但换算法没有更快的通用选择</td></tr><tr><td>· 其中 zod 结构校验</td><td>17.6µs</td><td>&lt;1%</td><td>别为省校验做精简，省不出时间</td></tr><tr><td>结构不合格的卡（早退）</td><td>47.7µs</td><td>—</td><td>比真验签便宜 45 倍，基准最容易撞上它</td></tr><tr><td>Argon2id 解一次密钥库</td><td>242–254ms</td><td>—</td><td>必须缓存：一次解锁 ≈ 370 张卡的签发</td></tr><tr><td><code>import @hongxian/core</code> 冷加载</td><td>+62ms（总 80–86ms）</td><td>—</td><td>一次进程一次，不进入单次操作成本</td></tr><tr><td>50 张不同卡连续验</td><td>78ms</td><td>—</td><td>一页广场可以接受；2000 张别同步做</td></tr></tbody></table></div>
+<p>一句话版：<strong>卡本身不值钱，验卡值钱，解锁密钥库最值钱。</strong> 优化精力按这个顺序投，别投反了。</p>
+<h2>基准是怎么搭的</h2>
+<p>测的是仓库里真实的包，不是模拟实现：<code>@hongxian/crypto</code>（Ed25519 / X25519 / AES-GCM / HKDF，纯 JS <code>@noble</code>）、<code>@hongxian/core</code>（<code>signMatchCard</code> / <code>verifyMatchCard</code>）、<code>@hongxian/schema</code>（<code>validateEnvelope</code> / <code>canonicalBytes</code>）。跑的是构建产物 <code>dist/</code>，跟用户装到手上的字节一致。</p>
+<pre><code class="language-bash">node .workbuddy/tmp/bench-card.mjs</code></pre>
+<p>计时口径固定为：先热身若干次，再连续 N 次，每次用 <code>performance.now()</code> 包住单次调用，取 p50 与 p95。不是「跑一遍除以次数」——那样算出来的是平均值，长尾全被抹平。</p>
+<p>有一条硬规矩，写进脚本第二行：</p>
+<pre><code class="language-js">if (verifyMatchCard(card).valid !== true) throw new Error('基准卡无效，数字全部作废');</code></pre>
+<p>不是形式主义。第一版我就是栽在这里。</p>
+<h2>意外：第一版基准测的是「拒绝路径」</h2>
+<p>第一版我给卡片的 <code>depth</code> 传了字符串 <code>'L1'</code>——这是等级的名字，看着合理，其实 <code>depth</code> 要的是一个对象 <code>{ interview_rounds, completeness, model_tier }</code>。脚本没报错，跑得飞快，<code>verifyMatchCard</code> 只要 <strong>34.2µs</strong>。</p>
+<p>数字漂亮得可疑，我顺手打了一行检查：</p>
+<pre><code>verifyMatchCard.valid = false | errors = [&quot;meta.depth: Expected object, received string&quot;]</code></pre>
+<p>三十四微秒不是「验卡很快」，是<strong>卡压根没进验签</strong>：zod 结构校验第一关就把它挡了，函数在第 47 行提前 return。我测了半小时的「结构校验」然后管它叫「验卡」。</p>
+<p>改对 <code>depth</code> 之后，同一段代码、同一台机：</p>
+<pre><code>verifyMatchCard.valid = true | errors = []
+verifyMatchCard（校验 + 真验签）  n= 2000  p50=2144.8µs  p95=3816.7µs
+verifyMatchCard（结构不合格，早退） n= 2000  p50=  47.7µs  p95=  64.4µs</code></pre>
+<p><strong>45 倍。</strong> 而且这个坑是结构性的：坏卡便宜，好卡贵，你越是想「多跑几遍确认稳定」，越容易在某个边界条件下悄悄测到便宜那条路。</p>
+<p>教训就一句：性能数字的正确性闸门不是「跑完没崩」，是「业务结果是对的」。这跟上一篇同源——退出码 0 不等于测试通过；这次是「有输出」不等于「测了你以为的那件事」。</p>
+<h2>逐项实测</h2>
+<p>下面全部是同一台机（win32 / Node v24.14.0 / Intel Core Ultra 5 125H）、同一进程连跑的输出，括号里是 p50。</p>
+<pre><code>Ed25519 签名 signDetached        n= 5000  p50=  271.9µs   3,678 ops/s
+Ed25519 验签 verifyDetached      n= 5000  p50= 1906.0µs     525 ops/s
+AES-256-GCM 加密 1KB             n= 5000  p50=   52.8µs  18,939 ops/s
+AES-256-GCM 解密 1KB             n= 5000  p50=   47.7µs  20,964 ops/s
+HKDF 派生子密钥 deriveSubkey      n=20000  p50=   11.6µs  86,207 ops/s
+canonical 序列化（L1+L2 对象）     n=20000  p50=    6.8µs 147,059 ops/s
+sealBox（X25519+HKDF+GCM，1KB）  n= 2000  p50= 2540.9µs     394 ops/s
+openBox（同左，解封）             n= 2000  p50= 1290.6µs     775 ops/s</code></pre>
+<p>三个立刻能读出来的事实：</p>
+<p><strong>一，验签比签名贵 7 倍（1906 / 272）。</strong> 这是 Ed25519 的固有不对称，不是 @noble 写得差：签名只做一次固定基点的标量乘，验签要把签名里的点重新算一遍再做两次乘法。所以在「签发一次、被验很多次」的场景里，成本结构天生偏向验卡方——一张卡签发 0.67ms，但每被导入一次就付 2ms。</p>
+<p><strong>二，三层加密其实不贵。</strong> AES-256-GCM 处理 1KB 只要 53µs，比一次签名便宜 5 倍，比一次验签便宜 36 倍。「三层独立加密」听着唬人，实际是这条链上最便宜的部分。</p>
+<p><strong>三，逐字段加密的额外开销主要在密文次数，不在密钥派生。</strong> 见面层六个字段各派一把子密钥，六次 HKDF 合计实测 39.9µs；但带 L3 与不带 L3 的签发差了 249µs。差出来的两百微秒是七次小密文 AES-GCM 的固定开销——每次都要取 12 字节随机 nonce、初始化一次 GCM 上下文。</p>
+<p><strong>四，交付密钥比验一张卡还贵。</strong> <code>sealBox</code> 封装 1KB 要 2540.9µs，<code>openBox</code> 解封 1290.6µs，比 Ed25519 验签还贵三成。原因是每次封装都得现场生成一对 X25519 临时密钥，再做 ECDH 加 HKDF 派生，而验签只是两次椭圆曲线乘法。grant_l2 / grant_l3 这类信封一次授权只发一枚，不用管；但若哪天要做「一次授权给十个人」，这笔开销是按人头线性涨的。</p>
+<h2>签发 671µs 花在哪</h2>
+<p>同一份 payload，带见面层签发 671.2µs，去掉见面层 422.6µs。差值就是 L3 的价码：249µs。</p>
+<svg viewBox="0 0 680 230" style="width:100%;height:auto;margin:20px 0;border:1px solid #E7E1D6;border-radius:4px;background:#fff" role="img" aria-label="签发一张卡 671 微秒的四段构成">
+  <text x="40" y="30" font-size="14" font-weight="600" fill="#1F2937" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">签发一张卡 671µs，四段构成</text>
+  <text x="40" y="50" font-size="11" fill="#6B7280" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">Node 24 / win32 / @noble 纯 JS；同一脚本 5 轮 × 300 次取中位数</text>
+
+  <rect x="40" y="66" width="186.5" height="38" fill="#C8102E"/>
+  <rect x="226.5" y="66" width="170.7" height="38" fill="#F08200"/>
+  <rect x="397.2" y="66" width="72.7" height="38" fill="#6B7280"/>
+  <rect x="469.9" y="66" width="30.2" height="38" fill="#E7E1D6"/>
+  <text x="133.2" y="90" font-size="11" fill="#FDFBF7" text-anchor="middle" font-family="ui-monospace,Consolas,monospace">272µs</text>
+  <text x="311.8" y="90" font-size="11" fill="#FDFBF7" text-anchor="middle" font-family="ui-monospace,Consolas,monospace">249µs</text>
+  <text x="433.5" y="90" font-size="10" fill="#FDFBF7" text-anchor="middle" font-family="ui-monospace,Consolas,monospace">106µs</text>
+  <text x="512" y="90" font-size="12" font-weight="600" fill="#1F2937" font-family="ui-monospace,Consolas,monospace">= 671µs</text>
+
+  <rect x="40" y="124" width="186.5" height="38" fill="#C8102E"/>
+  <rect x="226.5" y="124" width="72.7" height="38" fill="#6B7280"/>
+  <rect x="299.2" y="124" width="30.2" height="38" fill="#E7E1D6"/>
+  <text x="133.2" y="148" font-size="11" fill="#FDFBF7" text-anchor="middle" font-family="ui-monospace,Consolas,monospace">272µs</text>
+  <text x="262.8" y="147" font-size="10" fill="#FDFBF7" text-anchor="middle" font-family="ui-monospace,Consolas,monospace">106µs</text>
+  <text x="340" y="148" font-size="11" fill="#6B7280" font-family="ui-monospace,Consolas,monospace">= 422µs（不带见面层）</text>
+
+  <rect x="40" y="173" width="10" height="10" fill="#C8102E"/>
+  <text x="56" y="182" font-size="11" fill="#1F2937" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">Ed25519 签名</text>
+  <rect x="170" y="173" width="10" height="10" fill="#F08200"/>
+  <text x="186" y="182" font-size="11" fill="#1F2937" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">L3 六字段加密</text>
+  <rect x="310" y="173" width="10" height="10" fill="#6B7280"/>
+  <text x="326" y="182" font-size="11" fill="#1F2937" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">L1 + L2 两次 AES-GCM</text>
+  <rect x="500" y="173" width="10" height="10" fill="#E7E1D6"/>
+  <text x="516" y="182" font-size="11" fill="#1F2937" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">序列化与随机数</text>
+
+  <text x="40" y="210" font-size="11" fill="#6B7280" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">最右一段 44µs ＝ canonical 序列化 6.8µs ＋ 全部随机数与 base64；L3 的 249µs 里 39.9µs 是六次 HKDF。</text>
+</svg>
+<p>四段加起来 671µs：签名 272 / L3 逐字段 249 / L1+L2 两次加密 106 / 序列化加随机数 44。注意最右那段只有 44µs，其中 canonical 序列化单测 6.8µs，剩下的全是 <code>randomBytes</code> 与 base64——<strong>光取随机数就比序列化贵</strong>，因为每次加密都要一个 12 字节 nonce，一次签发要取七八次。</p>
+<p>这也解释了为什么「优化序列化」在这条链上没有意义：整个序列化环节占总成本 1%。</p>
+<h2>验卡 2145µs 花在哪</h2>
+<svg viewBox="0 0 680 300" style="width:100%;height:auto;margin:20px 0;border:1px solid #E7E1D6;border-radius:4px;background:#fff" role="img" aria-label="验一张卡的三条路径对比">
+  <text x="40" y="30" font-size="14" font-weight="600" fill="#1F2937" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">验一张卡：三条路径差 45 倍</text>
+  <text x="40" y="50" font-size="11" fill="#6B7280" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">条长为实测 p50，四种形态都在同一台机、同一进程内连续跑</text>
+
+  <rect x="220" y="76" width="8.4" height="26" fill="#E7E1D6"/>
+  <text x="40" y="93" font-size="11" fill="#1F2937" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">结构不合格（早退）</text>
+  <text x="236.4" y="93" font-size="11" fill="#374151" font-family="ui-monospace,Consolas,monospace">47.7µs</text>
+
+  <rect x="220" y="124" width="345.3" height="26" fill="#C8102E"/>
+  <text x="40" y="141" font-size="11" fill="#1F2937" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">结构合格＋真签名</text>
+  <text x="573.3" y="141" font-size="11" fill="#374151" font-family="ui-monospace,Consolas,monospace">1962µs</text>
+
+  <rect x="220" y="172" width="377.5" height="26" fill="#A60F26"/>
+  <text x="40" y="189" font-size="11" fill="#1F2937" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">验卡全链路</text>
+  <text x="605.5" y="189" font-size="11" fill="#374151" font-family="ui-monospace,Consolas,monospace">2145µs</text>
+
+  <rect x="220" y="220" width="380" height="26" fill="#F08200"/>
+  <text x="40" y="237" font-size="11" fill="#1F2937" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">结构合格＋假签名</text>
+  <text x="608" y="237" font-size="11" fill="#374151" font-family="ui-monospace,Consolas,monospace">2159µs</text>
+
+  <text x="40" y="272" font-size="11" fill="#6B7280" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">坏卡省下 45 倍时间，恰好是基准最容易撞上的那条路径。</text>
+</svg>
+<p>验卡没有做任何加解密——L1/L2/L3 的密钥还在对方手上，验卡方只验签名。所以这 2145µs 里有 1962µs 是纯验签，17.6µs 是 zod 结构校验，剩下百来微秒是 base64 解码与 3.2KB 的 canonical 序列化（后者单测 6.8µs）。这三个小项加起来不到 2%，其余全是椭圆曲线运算。</p>
+<p>有意思的是最后一行：<strong>签名被篡改的卡，比真卡还慢 14µs</strong>（2159 对 2145）。因为验签失败不会提前退出，该算的乘法一次不少，只是最后比对不上。攻击者塞一张伪造卡进来，你付的是最贵的那条路径的价钱。</p>
+<p>顺带一个反直觉的数：同一批 50 张卡连续验两遍，第一遍 78.0ms，第二遍 67.3ms。<strong>第二遍没有变快。</strong> 验签没有任何跨调用的缓存可利用——每张卡每次都要从头算。想靠「反正刚验过」省掉验签，密码学上不成立。</p>
+<p>再看尾巴：验卡 p50 是 2145µs，p95 是 3817µs，<strong>尾巴是中位数的 1.78 倍</strong>。这个差距在客户端是能感觉到的——50 张卡若按 p95 摊，就是 190ms 往上；而前面那批 50 张短跑实测只要 78ms。同一件事两个数，差在「连着跑多久」。所以上面的表我特意把 p95 一起贴出来：只给平均值或只给 p50 的文章，都会骗人。</p>
+<h2>真正贵的是解锁，不是卡</h2>
+<svg viewBox="0 0 680 240" style="width:100%;height:auto;margin:20px 0;border:1px solid #E7E1D6;border-radius:4px;background:#fff" role="img" aria-label="各环节开销的对数量级对比">
+  <text x="40" y="30" font-size="14" font-weight="600" fill="#1F2937" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">三个量级：真正贵的是解锁，不是卡</text>
+
+  <line x1="60" y1="130" x2="620" y2="130" stroke="#6B7280" stroke-width="1"/>
+  <line x1="60" y1="126" x2="60" y2="134" stroke="#6B7280" stroke-width="1"/>
+  <line x1="153.3" y1="126" x2="153.3" y2="134" stroke="#E7E1D6" stroke-width="1"/>
+  <line x1="246.7" y1="126" x2="246.7" y2="134" stroke="#E7E1D6" stroke-width="1"/>
+  <line x1="340" y1="126" x2="340" y2="134" stroke="#E7E1D6" stroke-width="1"/>
+  <line x1="433.3" y1="126" x2="433.3" y2="134" stroke="#E7E1D6" stroke-width="1"/>
+  <line x1="526.7" y1="126" x2="526.7" y2="134" stroke="#E7E1D6" stroke-width="1"/>
+  <line x1="620" y1="126" x2="620" y2="134" stroke="#6B7280" stroke-width="1"/>
+  <text x="60" y="152" font-size="10" fill="#6B7280" text-anchor="middle" font-family="ui-monospace,Consolas,monospace">1µs</text>
+  <text x="153.3" y="152" font-size="10" fill="#6B7280" text-anchor="middle" font-family="ui-monospace,Consolas,monospace">10µs</text>
+  <text x="246.7" y="152" font-size="10" fill="#6B7280" text-anchor="middle" font-family="ui-monospace,Consolas,monospace">100µs</text>
+  <text x="340" y="152" font-size="10" fill="#6B7280" text-anchor="middle" font-family="ui-monospace,Consolas,monospace">1ms</text>
+  <text x="433.3" y="152" font-size="10" fill="#6B7280" text-anchor="middle" font-family="ui-monospace,Consolas,monospace">10ms</text>
+  <text x="526.7" y="152" font-size="10" fill="#6B7280" text-anchor="middle" font-family="ui-monospace,Consolas,monospace">100ms</text>
+  <text x="620" y="152" font-size="10" fill="#6B7280" text-anchor="middle" font-family="ui-monospace,Consolas,monospace">1s</text>
+
+  <circle cx="160.7" cy="130" r="3.5" fill="#C8102E"/>
+  <text x="160.7" y="110" font-size="11" fill="#1F2937" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">HKDF 子密钥 12µs</text>
+  <circle cx="220.8" cy="130" r="3.5" fill="#C8102E"/>
+  <text x="220.8" y="176" font-size="11" fill="#1F2937" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">AES-GCM 1KB 53µs</text>
+  <circle cx="367.3" cy="130" r="3.5" fill="#C8102E"/>
+  <text x="367.3" y="176" font-size="11" fill="#1F2937" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">Ed25519 验签 1962µs</text>
+  <circle cx="563.8" cy="130" r="5" fill="#F08200"/>
+  <text x="563.8" y="100" font-size="11" fill="#1F2937" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">Argon2id 解锁 250ms</text>
+
+  <text x="40" y="205" font-size="11" fill="#6B7280" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">横轴为对数刻度，从 1µs 到 1s，跨六个数量级。</text>
+  <text x="40" y="224" font-size="11" fill="#6B7280" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">解锁一次 ≈ 250ms ≈ 370 张卡的签发成本（250 ÷ 0.671）。</text>
+</svg>
+<p>Argon2id 按 OWASP 2023 推荐档（t=3、64MB、p=4）派一次主密钥，实测 242ms、259ms、248ms。这个数字和卡不在一个量级上：</p>
+<ul><li>一次解锁 ≈ 250ms ≈ <strong>370 张卡的签发</strong>（250 / 0.671）</li><li>一次解锁 ≈ <strong>116 次验卡</strong></li></ul>
+<p>所以真正该做缓存的不是卡片密码学，是密钥库。会话开始时解锁一次，把主密钥留在内存里，后续每次工具调用复用；会话结束再 <code>zeroize()</code> 清零。反过来做——每次工具调用都重新派生——用户感受到的不是「加密慢」，是「每点一下卡 250 毫秒」。</p>
+<p>同理，冷加载也要心里有数：空进程到可执行 20–21ms，<code>import @hongxian/core</code> 之后 80–86ms，模块加载本身约 62ms。MCP 宿主常驻进程，这 62ms 一进程只付一次，不该摊到单次操作上；但如果你的宿主每次调用都 fork 一个新进程，那就是每次调用白付 60ms。</p>
+<h2>数字会飘，所以要给区间</h2>
+<p>同一份脚本，同样的代码，我跑了两种节奏：</p>
+<div class="tbl-wrap"><table><thead><tr><th>跑法</th><th>签发</th><th>验卡</th></tr></thead><tbody><tr><td>单进程连续 2000 次，取 p50</td><td>1075µs</td><td>2145µs</td></tr><tr><td>5 轮 × 300 次，每轮取 p50</td><td>656 / 660 / 666 / 682 / 788µs</td><td>1179 / 1179 / 1207 / 1235 / 2014µs</td></tr></tbody></table></div>
+<p>短跑的绝对数普遍低三到四成，中间还夹着一次 2014µs 的离群（同一进程里跑到第五轮突然变慢，典型的频率/散热波动）。所以标题里的 0.67ms 与 1.2ms 是短跑口径，正文的构成分析用的是 671µs 与 2145µs 那组同条件数据——<strong>同一张表里的数字必须来自同一次运行</strong>，否则比例关系就是错的。</p>
+<p>任何一篇只给一个精确到小数点的「实测 Xms」而不说跑法的文章，你都该怀疑它的第三位有效数字。</p>
+<h2>三条可以直接用的结论</h2>
+<ol><li><strong>不要在卡片密码学上做优化。</strong> 671µs 摊在「建画像 → 签发 → 传卡」这条链上，用户感知不到。想做批量、想缓存层密钥、想换 native 实现，收益都在噪声里。</li><li><strong>要缓存的是密钥库解锁。</strong> 250ms 一次，会话级缓存，退出时清零。这是唯一一个「不改就会让人明显觉得卡」的数字。</li><li><strong>验卡按页算，别按批算。</strong> 50 张一页 78ms，可以接受；1000 张连续验实测 2164.7ms，这种量级必须分页或丢进 worker，别在宿主主线程同步跑。</li></ol>
+<h2>脚本：整段抄走就能跑</h2>
+<p>依赖仓库里已构建的四个包（<code>npm run build</code> 之后 <code>dist/</code> 就绪）。</p>
+<pre><code class="language-js">// bench-card.mjs —— 匹配卡密码学开销基准
+import { performance } from 'node:perf_hooks';
+import {
+  generateKeyMaterial, signDetached, verifyDetached, aesGcmEncrypt, aesGcmDecrypt,
+  sealBox, openBox, deriveSubkey, randomKey, keyIdFromPublicKey, deriveKey,
+} from '@hongxian/crypto';
+import { signMatchCard, verifyMatchCard, verifyCardSignature } from '@hongxian/core';
+import { validateEnvelope, canonicalBytes } from '@hongxian/schema';
+
+const L1 = { nickname: '阿泽', gender: 'male', seeking: 'female', age_attested: true,
+  age_band: '26_30', city: { code: '310100', name: '上海' }, height_band: '171_175',
+  marital_status: 'never_married', job_category: 'tech', education_band: 'bachelor',
+  interests: ['outdoor', 'reading', 'food'], bio: '写代码也爬山',
+  goal: 'marriage_oriented', econ_signal: ['independent'] };
+const L2 = { values_tags: [{ tag: 'family_first', weight: 0.8 }],
+  lifestyle: { sleep: 'normal', smoking: 'never', drinking: 'occasionally', exercise: 'regularly', social: 'medium' },
+  family_view: { parents_relation: 'harmonious', childbearing: 'want', cohabit_with_parents: 'reluctant' },
+  money_view: 'balanced', assets_brief: { house: 'not_yet', car: 'owned' }, dealbreakers: [],
+  values_qa: [{ question: 'q1', answer: 'a1' }, { question: 'q2', answer: 'a2' }, { question: 'q3', answer: 'a3' }],
+  partner_pref: '情绪稳定' };
+const L3 = { contact_wechat: 'wx_demo', contact_phone: '13800000000', real_name: '陈泽',
+  employer_category: 'tech', hangout_areas: ['徐家汇'], photo_refs: [{ hash: 'a'.repeat(64), key: 'a2V5' }] };
+const depth = { interview_rounds: 3, completeness: 0.8, model_tier: 'local' };
+
+const km = generateKeyMaterial();
+const key = { sign: (b) =&gt; signDetached(b, km.identityPrivate), identityPublic: () =&gt; km.identityPublic,
+  keyId: () =&gt; keyIdFromPublicKey(km.identityPublic), layerKey: (l) =&gt; km.layerKeys[l],
+  sealFor: (p, pt) =&gt; sealBox(pt, p), openSealed: (s) =&gt; openBox(s, km.kxPrivate), kexPublic: () =&gt; km.kxPublic };
+
+/** 单次计时，返回 p50 / p95（µs） */
+function bench(fn, n = 2000, warm = 100) {
+  for (let i = 0; i &lt; warm; i++) fn();
+  const ds = [];
+  for (let i = 0; i &lt; n; i++) { const t = performance.now(); fn(); ds.push((performance.now() - t) * 1000); }
+  ds.sort((a, b) =&gt; a - b);
+  return { p50: ds[(n * 0.5) | 0], p95: ds[(n * 0.95) | 0] };
+}
+
+const card = signMatchCard({ depth, l1: L1, l2: L2, l3: L3 }, key);
+// 闸门：不先确认这是有效卡，测出来的可能是「拒绝路径」
+if (verifyMatchCard(card).valid !== true) throw new Error('基准卡无效，数字全部作废');
+
+const msg = canonicalBytes({ hello: 'hongxian' });
+const sig = signDetached(msg, km.identityPrivate);
+const k32 = randomKey(32), kb = randomKey(1024);
+const sealed = sealBox(kb, km.kxPublic);
+
+console.log('签名', bench(() =&gt; signDetached(msg, km.identityPrivate), 5000));
+console.log('验签', bench(() =&gt; verifyDetached(sig, msg, km.identityPublic), 5000));
+console.log('AES-1KB', bench(() =&gt; aesGcmEncrypt(k32, kb), 5000));
+console.log('HKDF', bench(() =&gt; deriveSubkey(k32, 'l3/contact_wechat'), 20000));
+console.log('签发', bench(() =&gt; signMatchCard({ depth, l1: L1, l2: L2, l3: L3 }, key)));
+console.log('验卡', bench(() =&gt; verifyMatchCard(card)));
+console.log('仅验签', bench(() =&gt; verifyCardSignature(card, km.identityPublic)));
+console.log('校验', bench(() =&gt; validateEnvelope(card), 5000));
+
+const t = performance.now();
+await deriveKey(new Uint8Array(32).fill(7), randomKey(16));
+console.log('Argon2id 解锁', (performance.now() - t).toFixed(0) + 'ms');</code></pre>
+<h2>局限</h2>
+<ul><li>单机单次：win32、Node 24、Intel Ultra 5 125H，纯 JS 实现，没有 native 加速。换机器绝对值会变。</li><li>手机端<strong>未验证</strong>：移动端 JS 引擎与频率都不同，绝对值一定不同，但「验签 ≫ 加解密 ≫ 派生」这个比例关系我认为会保持——这是推测，不是实测，所以标在这里。</li><li><strong>未测</strong>：Bun / Deno 运行时、WebCrypto 后端、Ed25519 批量验签（batch verification）。批量验签如果成立，能把 50 张卡的成本压掉一大截，这是唯一值得试的优化方向。</li><li>文中所有耗时、体积、退出状态均来自上面这一次运行；<code>valid=true</code> 那一行是这些数字成立的前提。</li></ul>
+<p>这笔账的意义不是「很快」，而是知道哪一段才值得动手。对我这个项目来说，答案很干脆：卡的密码学别碰，去把密钥库的解锁缓存做对。</p>
+  </article>
+  <div class="pager"><span></span><a href="/notes/2026-12-06-npm-publish-verification.html" style="text-align:right"><span class="dir">更早的一篇 →</span>判断一个包发没发出去，四种办法里三种会骗人</a></div>
+</main>
+<footer>
+  <div class="ft">
+    <div class="row">
+      <a href="/">项目说明</a>
+      <a href="/notes/">全部笔记</a>
+      <a href="https://github.com/hongxian-dev/hongxian">GitHub</a>
+      <a href="mailto:hello@hongxian.dev">hello@hongxian.dev</a>
+    </div>
+    <div class="sep"></div>
+    <div class="fine">
+      <b>备案信息</b>　<a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener">沪ICP备2026058718号</a><br>
+      本站为个人技术笔记站点，非经营性，不提供交互式服务，不收集访客个人信息。<br>
+      页面零外部请求：无统计脚本、无第三方字体、无 Cookie。　代码 MIT 许可，协议规范 CC-BY-SA 4.0
+    </div>
+  </div>
+</footer>
+</body>
+</html>

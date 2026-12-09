@@ -102,9 +102,16 @@ footer{border-top:1px solid var(--line);background:var(--paper-2);padding:34px 0
   <div class="kicker">INDEX / 全部笔记</div>
   <h1>技术笔记</h1>
   <p class="lede">这里记录 AI Agent 工程里实际踩到的问题：判断依据、实测数据、以及为什么最后选了某一种做法。每篇都尽量能复现。</p>
-  <div class="meta"><span>共 1 篇</span><span>持续更新</span></div>
+  <div class="meta"><span>共 2 篇</span><span>持续更新</span></div>
   <article>
     <ul class="arch">
+      <li>
+        <a href="/notes/2026-12-09-match-card-crypto-cost.html">
+          <span class="d">2026.12.09</span>
+          <span class="t">签发一张卡 0.67 毫秒，验一张 1.2 毫秒</span>
+          <span class="s">把匹配卡的签发与验签拆成可单独计时的小段，在同一台机上各跑数百到两千次，得到签名、验签、AES-GCM、HKDF、Argon2id 各自的真实开销，并记录一次基准把「拒绝路径」当成正例的翻车过程。文末附可直接运行的脚本。</span>
+        </a>
+      </li>
       <li>
         <a href="/notes/2026-12-06-npm-publish-verification.html">
           <span class="d">2026.12.06</span>

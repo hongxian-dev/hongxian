@@ -261,7 +261,7 @@ npx -y &quot;${pkg}@${ver}&quot; --version</code></pre>
 <ul><li>发布后 5 分钟内，任何读 packument 的判据都可能给出旧答案，<code>max-age=300</code> 写在响应头里，与客户端无关。</li><li>tarball 的 <code>max-age=31557600</code> 不是 bug，是「内容不可变」的正确表达，正好让「存在性检查」变得可靠。</li><li>判据要读最终状态。<code>npm view</code> 读的是索引，<code>curl -I tarball</code> 读的是对象。</li><li>能跑一次就跑一次。<code>npx ... --version</code> 二十秒的成本，换掉一次「以为发了其实没发」。</li></ul>
 <p>最后一句：<strong>如果你的发布流水线末尾没有等待逻辑，那它报的「成功」只是一个中间状态。</strong></p>
   </article>
-  <div class="pager"><span></span><span></span></div>
+  <div class="pager"><a href="/notes/2026-12-09-match-card-crypto-cost.html"><span class="dir">← 更新的一篇</span>签发一张卡 0.67 毫秒，验一张 1.2 毫秒</a><span></span></div>
 </main>
 <footer>
   <div class="ft">
