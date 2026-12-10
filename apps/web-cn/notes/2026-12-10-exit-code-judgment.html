@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>退出码被管道吞掉：8 种判法的实测 · 红线技术笔记</title>
+<meta name="description" content="同一条会失败的命令，8 种写法各判 100 次，4 种一次都没抓到，屏幕上却还印着「构建失败」。文中有仓库里真实复现的 7 条命令与输出、管道单次成本，以及可抄走的 judge.sh，只用退出码判定。">
+<meta name="theme-color" content="#C8102E">
+<link rel="canonical" href="https://hongxian.red/notes/2026-12-10-exit-code-judgment.html">
+<meta property="og:title" content="退出码被管道吞掉：8 种判法的实测 · 红线技术笔记">
+<meta property="og:description" content="同一条会失败的命令，8 种写法各判 100 次，4 种一次都没抓到，屏幕上却还印着「构建失败」。文中有仓库里真实复现的 7 条命令与输出、管道单次成本，以及可抄走的 judge.sh，只用退出码判定。">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://hongxian.red/notes/2026-12-10-exit-code-judgment.html">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 240'%3E%3Cpath d='M120 200C70 164 36 128 36 92C36 66 56 54 78 60C96 65 112 80 120 96C128 80 144 65 162 60C184 54 204 66 204 92C204 128 170 164 120 200Z' fill='none' stroke='%23C8102E' stroke-width='16' stroke-linejoin='round'/%3E%3Ccircle cx='120' cy='124' r='44' fill='%23C8102E'/%3E%3Ccircle cx='106' cy='120' r='9' fill='%23FDFBF7'/%3E%3Ccircle cx='134' cy='120' r='9' fill='%23FDFBF7'/%3E%3C/svg%3E">
+<style>
+:root{--red:#C8102E;--red-deep:#A60F26;--red-tint:#FBEAEC;--orange:#F08200;--ink:#1F2937;--ink-2:#374151;--muted:#6B7280;--faint:#9CA3AF;--paper:#FDFBF7;--paper-2:#F6F2EA;--line:#E7E1D6;
+--sans:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
+--mono:ui-monospace,Consolas,'Courier New',monospace;--serif:Georgia,'Times New Roman',serif}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.8;-webkit-font-smoothing:antialiased}
+::selection{background:var(--red);color:#fff}
+a{color:var(--red);text-decoration:none;border-bottom:1px solid rgba(200,16,46,.28)}
+a:hover{color:var(--red-deep);border-bottom-color:var(--red-deep)}
+:focus-visible{outline:2px solid var(--red);outline-offset:3px;border-radius:3px}
+.wrap{max-width:760px;margin:0 auto;padding:0 26px}
+header{border-bottom:1px solid var(--line);background:var(--paper)}
+.hd{max-width:760px;margin:0 auto;padding:18px 26px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.logo{display:flex;align-items:center;gap:9px;font-weight:800;letter-spacing:2px;font-size:16px;border:0;color:var(--ink)}
+.logo svg{width:26px;height:26px}
+.logo em{font-family:var(--serif);font-style:italic;font-weight:400;font-size:11px;color:var(--faint);letter-spacing:1px}
+.hd nav{margin-left:auto;display:flex;gap:20px;font-size:13.5px}
+.hd nav a{color:var(--ink-2);border:0;padding:2px 0}
+.hd nav a:hover{color:var(--red)}
+.hd nav a.on{color:var(--red)}
+main{padding:40px 0 10px}
+.kicker{font-family:var(--mono);font-size:12px;letter-spacing:2px;color:var(--red);text-transform:uppercase;margin-bottom:14px}
+h1{font-size:clamp(25px,4.2vw,34px);line-height:1.35;letter-spacing:-.4px;font-weight:800;margin-bottom:14px}
+.lede{font-size:16.5px;color:var(--ink-2);max-width:38em;margin-bottom:20px}
+.meta{display:flex;flex-wrap:wrap;gap:6px 16px;font-family:var(--mono);font-size:12px;color:var(--muted);padding-bottom:26px;border-bottom:1px solid var(--line)}
+.meta span::before{content:"·";margin-right:6px;color:var(--faint)}
+.meta span:first-child::before{content:none;margin:0}
+.tag{display:inline-block;font-family:var(--mono);font-size:11px;color:var(--red);border:1px solid rgba(200,16,46,.3);padding:1px 7px;border-radius:3px;margin-right:6px;letter-spacing:.5px}
+article{padding:30px 0 20px}
+article h2{font-size:21px;font-weight:800;letter-spacing:-.2px;margin:36px 0 14px;padding-top:6px}
+article h3{font-size:17px;font-weight:800;margin:26px 0 10px}
+article h4{font-size:15px;font-weight:700;margin:20px 0 8px;color:var(--ink-2)}
+article p{margin-bottom:16px;color:var(--ink-2)}
+article strong{color:var(--ink);font-weight:700}
+article ul,article ol{margin:0 0 16px;padding-left:1.4em;color:var(--ink-2)}
+article li{margin-bottom:8px}
+article li::marker{color:var(--red)}
+article code{font-family:var(--mono);font-size:13px;background:var(--paper-2);padding:1.5px 5px;border-radius:3px;color:var(--ink)}
+article pre{background:#fff;border:1px solid var(--line);border-left:3px solid var(--red);padding:14px 16px;overflow-x:auto;margin:16px 0;border-radius:0 4px 4px 0}
+article pre code{background:none;padding:0;font-size:12.5px;line-height:1.7;color:var(--ink-2)}
+article blockquote{border-left:2px solid var(--line);padding:2px 0 2px 18px;margin:18px 0;color:var(--muted);font-size:15px}
+article blockquote p:last-child{margin-bottom:0}
+article hr{border:0;border-top:1px solid var(--line);margin:30px 0}
+article img{max-width:100%;height:auto;margin:18px 0;border:1px solid var(--line);border-radius:4px}
+.tbl-wrap{overflow-x:auto;margin:18px 0}
+article table{width:100%;border-collapse:collapse;font-size:13.5px}
+article th{text-align:left;font-weight:700;font-size:12px;letter-spacing:.5px;color:var(--muted);padding:8px 10px;border-bottom:1.5px solid var(--line);white-space:nowrap}
+article td{padding:10px;border-bottom:1px solid var(--line);color:var(--ink-2);vertical-align:top}
+article td:first-child{color:var(--ink);font-weight:600;white-space:nowrap}
+.box{border:1px solid var(--line);border-left:3px solid var(--faint);padding:14px 16px;margin:20px 0;background:var(--paper-2);font-size:14px}
+.box b{display:block;font-size:12.5px;letter-spacing:1px;text-transform:uppercase;margin-bottom:6px;color:var(--muted)}
+.box p{font-size:14px;margin-bottom:10px}
+.box p:last-child{margin-bottom:0}
+.box-tip{border-left-color:var(--red)}
+.box-tip b{color:var(--red)}
+.box-warn{border-left-color:var(--orange);background:#FDF7ED}
+.box-warn b{color:#B25A00}
+.pager{display:flex;justify-content:space-between;gap:16px;border-top:1px solid var(--line);margin-top:36px;padding:22px 0 10px;font-size:14px}
+.pager a{border:0;max-width:48%}
+.pager .dir{display:block;font-family:var(--mono);font-size:11px;color:var(--faint);letter-spacing:1px}
+footer{border-top:1px solid var(--line);background:var(--paper-2);padding:34px 0 46px;margin-top:30px}
+.ft{max-width:760px;margin:0 auto;padding:0 26px;font-size:12.5px;color:var(--muted);line-height:2}
+.ft .row{display:flex;flex-wrap:wrap;gap:6px 20px;margin-bottom:10px}
+.ft a{color:var(--muted);border-bottom-color:var(--line)}
+.ft a:hover{color:var(--red)}
+.ft .sep{height:1px;background:var(--line);margin:16px 0}
+.ft .fine{font-size:11.5px;color:var(--faint);line-height:1.9}
+.ft .fine b{color:var(--muted);font-weight:600}
+@media(max-width:620px){main{padding:28px 0 0}article{padding:22px 0}.hd nav{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="hd">
+    <a class="logo" href="/">
+      <svg viewBox="0 0 240 240" aria-hidden="true"><path d="M120 200C70 164 36 128 36 92C36 66 56 54 78 60C96 65 112 80 120 96C128 80 144 65 162 60C184 54 204 66 204 92C204 128 170 164 120 200Z" fill="none" stroke="#C8102E" stroke-width="16" stroke-linejoin="round"/><circle cx="120" cy="124" r="44" fill="#C8102E"/><circle cx="106" cy="120" r="8.5" fill="#FDFBF7"/><circle cx="134" cy="120" r="8.5" fill="#FDFBF7"/></svg>
+      红线 <em>HONGXIAN</em>
+    </a>
+    <nav>
+      <a href="/" class="">项目</a>
+      <a href="/notes/" class="on">笔记</a>
+      <a href="https://github.com/hongxian-dev/hongxian">GitHub</a>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <div class="kicker">技术笔记 / 2026-12-10</div>
+  <h1>退出码被管道吞掉：8 种判法的实测</h1>
+  <p class="lede">同一条会失败的命令，8 种写法各判 100 次，4 种一次都没抓到，屏幕上却还印着「构建失败」。文中有仓库里真实复现的 7 条命令与输出、管道单次成本，以及可抄走的 judge.sh，只用退出码判定。</p>
+  <div class="meta">
+    <span>2026.12.10</span>
+    <span>约 2556 字</span>
+    <span>6 分钟</span>
+    <span class="tag">Shell</span><span class="tag">测试可靠性</span><span class="tag">实测</span><span class="tag">工程习惯</span>
+  </div>
+  <article>
+<p>仓库的记忆文件里躺着两条教训。一条是 <code>npm run verify | tail</code>：npm 失败退出 1，管道末端 <code>tail</code> 退出 0，脚本于是认为全绿——真发生过。另一条是 <code>git push</code>：退出码 0、零输出、远端 HEAD 一动不动，判定「推送成功」。</p>
+<p>两次都不是代码错，是<strong>判定</strong>错。前两篇写的分别是「npm 包到底发出去没有」和「一次密码学操作有多贵」；这篇是同一个毛病的第三面：<strong>一条命令跑完，你凭什么说它过了。</strong></p>
+<h2>先说结论</h2>
+<p>样本是一个必然会失败的「测试运行器」替身：打印 40 行 <code>ok</code>，再往 stderr 打一行 <code>FAIL</code>，<code>exit 1</code>。8 种写法各跑 100 次，看有几次能拿到非 0。</p>
+<div class="tbl-wrap"><table><thead><tr><th>写法</th><th>抓到失败次数</th><th>判定到的退出码</th><th>结论</th></tr></thead><tbody><tr><td>直接跑，下一句取 <code>$?</code></td><td>100/100</td><td>1</td><td>可用，最朴素</td></tr><tr><td>输出重定向到日志，下一句取 <code>$?</code></td><td>100/100</td><td>1</td><td>可用，本文推荐</td></tr><tr><td><code>set -o pipefail</code> 后再接 <code>tail</code></td><td>100/100</td><td>1</td><td>可用，一行开关</td></tr><tr><td>管道后取 <code>${PIPESTATUS[0]}</code></td><td>100/100</td><td>1</td><td>可用，但极脆</td></tr><tr><td>管道接 <code>tail -n 3</code></td><td>0/100</td><td>0</td><td>不可用</td></tr><tr><td>管道接 <code>tee 日志</code></td><td>0/100</td><td>0</td><td>不可用</td></tr><tr><td><code>if !</code> 取反，管道接 <code>tail</code></td><td>0/100</td><td>0</td><td>不可用，负号无效</td></tr><tr><td>管道接 <code>tail</code> 再 <code>&amp;&amp; echo 通过</code></td><td>0/100</td><td>0</td><td>最危险：主动造假绿</td></tr></tbody></table></div>
+<p>对照组（换成 <code>exit 0</code> 的样本）8 种写法全部判 0，所以这四行不是「永远报失败」，是<strong>永远报通过</strong>。</p>
+<h2>退出码不是数据流</h2>
+<p>管道搬的是 stdout 的字节。退出码不在其中。</p>
+<svg viewBox="0 0 680 300" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;margin:20px 0;border:1px solid #E7E1D6;border-radius:4px;background:#fff">
+  <text x="24" y="30" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="14" font-weight="700" fill="#1F2937">图 1　退出码在哪一步被换掉</text>
+  <text x="24" y="50" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" fill="#6B7280">命令失败 → 管道 → 判定读到的却是末端进程的返回值</text>
+  <rect x="40" y="76" width="160" height="86" rx="4" fill="#FDFBF7" stroke="#C8102E" stroke-width="1.5"/>
+  <text x="120" y="100" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12.5" font-weight="700" fill="#1F2937">你的命令</text>
+  <text x="120" y="122" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="12" fill="#A60F26">exit 1</text>
+  <text x="120" y="143" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">40 行 ok 已进管道</text>
+  <line x1="200" y1="119" x2="246" y2="119" stroke="#6B7280" stroke-width="1.4"/>
+  <path d="M240 114 L248 119 L240 124 Z" fill="#6B7280"/>
+  <text x="223" y="108" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="10.5" fill="#6B7280">stdout</text>
+  <rect x="250" y="76" width="140" height="86" rx="4" fill="#FDFBF7" stroke="#E7E1D6" stroke-width="1.5"/>
+  <text x="320" y="100" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="12" fill="#1F2937">| tail -n 3</text>
+  <text x="320" y="124" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="12" fill="#F08200">exit 0</text>
+  <text x="320" y="145" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">管道末端进程</text>
+  <line x1="390" y1="119" x2="436" y2="119" stroke="#6B7280" stroke-width="1.4"/>
+  <path d="M430 114 L438 119 L430 124 Z" fill="#6B7280"/>
+  <rect x="440" y="76" width="160" height="86" rx="4" fill="#FFF" stroke="#F08200" stroke-width="1.5"/>
+  <text x="520" y="99" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11.5" fill="#1F2937">$? 读到的值</text>
+  <text x="520" y="130" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="26" font-weight="700" fill="#F08200">0</text>
+  <text x="520" y="150" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">脚本据此判「通过」</text>
+  <path d="M120 162 L120 210 L432 210" fill="none" stroke="#6B7280" stroke-width="1.2" stroke-dasharray="4 4"/>
+  <path d="M426 205 L434 210 L426 215 Z" fill="#6B7280"/>
+  <text x="250" y="202" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="10.5" fill="#6B7280">stderr</text>
+  <rect x="440" y="186" width="180" height="52" rx="4" fill="#FDFBF7" stroke="#E7E1D6" stroke-width="1.5"/>
+  <text x="530" y="208" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11.5" font-weight="700" fill="#1F2937">终端屏幕</text>
+  <text x="530" y="226" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">错误信息照常出现</text>
+  <text x="24" y="272" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" fill="#6B7280">人眼看见「构建失败」和脚本拿到失败，走的是两条不同的路。</text>
+</svg>
+<p><code>$?</code> 是<strong>上一个前台管道末端进程</strong>的返回值。<code>cmd | tail</code> 的末端是 <code>tail</code>，<code>tail</code> 读到了 3 行输入、正常退出，返回 0。所以这条链在任何情况下都返回 0，除了一种：<code>tail</code> 自己崩溃。</p>
+<p>同一个机制还有个更隐蔽的副作用：stderr 根本不进管道。你把 stdout 接给 <code>tail</code>，<code>tail</code> 拿到的是 40 行 <code>ok</code>，那行 <code>FAIL</code> 直接落到终端上——于是屏幕上既有完整的错误，退出码又是 0。这个组合最骗人。</p>
+<h2>实验怎么搭的</h2>
+<p>三个文件，跑在 Git Bash 5.3.15（Windows，cygwin 构建）上。</p>
+<p>样本刻意不做「只有一个 <code>exit 1</code>」的空壳——那种样本容易被误判成「我这样写也能过啊」。它打印 40 行正常输出后再失败，跟真实的测试运行器一个形状：</p>
+<pre><code class="language-bash">for i in $(seq 1 40); do printf 'ok %d - case_should_pass\n' &quot;$i&quot;; done
+printf 'FAIL 1 test failed\n' &gt;&amp;2
+exit 1</code></pre>
+<p>判定器是 8 个分支，每个分支只做一件事：把「被判定到的退出码」打印出来。主循环对失败样本和通过样本各跑 100 次，统计判对次数，同时记录耗时：</p>
+<pre><code class="language-text">$ ./judge-bench.sh 100
+mode,n_fail_hit,n_fail_total,n_pass_hit,n_pass_total,ms_per_iter
+direct,100,100,100,100,120
+tail,0,100,100,100,127
+tee,0,100,100,100,114
+redir,100,100,100,100,114
+pipefail,100,100,100,100,113
+pstatus,100,100,100,100,116
+ifneg,0,100,100,100,163
+andchain,0,100,100,100,126</code></pre>
+<p>1600 次判定，整轮 3 分 20 秒。</p>
+<h2>逐项实测</h2>
+<h3>直接跑，下一句取退出码</h3>
+<pre><code class="language-bash">$ ./fail-child.sh &gt;/dev/null 2&gt;&amp;1; echo $?
+1</code></pre>
+<p>基线。<code>$?</code> 紧邻命令，中间没有任何进程替换，拿到 1。</p>
+<h3><code>&gt; 日志 2&gt;&amp;1</code>，下一句取退出码</h3>
+<pre><code class="language-bash">$ ./fail-child.sh &gt; workdir/run.log 2&gt;&amp;1; echo $?
+1</code></pre>
+<p>同样的 100/100。这是本文推荐的写法：输出没丢，退出码没错，还不依赖任何 shell 特性。</p>
+<h3><code>| tail -n 3</code></h3>
+<pre><code class="language-bash">$ ./fail-child.sh 2&gt;&amp;1 | tail -n 3 &gt;/dev/null; echo $?
+0</code></pre>
+<p>100 次全 0。这是绝大多数人写的版本——想看最后几行，顺手加个 <code>tail</code>。</p>
+<h3><code>| tee 日志</code></h3>
+<pre><code class="language-bash">$ ./fail-child.sh 2&gt;&amp;1 | tee workdir/run.log &gt;/dev/null; echo $?
+0</code></pre>
+<p>100 次全 0。<code>tee</code> 是另一个进程，另一个 0。想「既留日志又看屏幕」于是用 <code>tee</code>，代价和 <code>tail</code> 一模一样。</p>
+<h3><code>cmd | tail &amp;&amp; echo 通过</code></h3>
+<pre><code class="language-bash">$ ./fail-child.sh 2&gt;&amp;1 | tail -n 3 &gt;/dev/null &amp;&amp; echo &quot;→ 判定：全部通过&quot;
+→ 判定：全部通过</code></pre>
+<p>100 次全 0。这一条最坏：它不只判错，还<strong>主动打印一句结论</strong>。错误信息在屏幕上、结论说通过，两条信息同时成立，人只会信那条更明确的。</p>
+<h3><code>if ! cmd | tail</code></h3>
+<pre><code class="language-bash">$ if ! ./fail-child.sh 2&gt;&amp;1 | tail -n 3 &gt;/dev/null; then echo 失败; else echo 通过; fi
+通过</code></pre>
+<p>100 次全 0。<code>!</code> 取反的是<strong>整个管道末端的返回值</strong>，也就是 <code>tail</code> 的 0，取反成「假」，走 else。负号救不了，位置没变。</p>
+<h3><code>${PIPESTATUS[0]}</code></h3>
+<pre><code class="language-bash">$ ./fail-child.sh 2&gt;&amp;1 | tail -n 3 &gt;/dev/null; echo ${PIPESTATUS[0]}
+1</code></pre>
+<p>100 次全 1，确实能拿到第一个命令的退出码。但它有两处脆：</p>
+<pre><code class="language-bash">$ bash -c 'false | cat; echo 紧取=${PIPESTATUS[0]}; x=1; echo 隔取=${PIPESTATUS[0]}'
+紧取=1
+隔取=0</code></pre>
+<p><code>PIPESTATUS</code> 是数组，任何后续命令都会把它重写。取值必须紧贴在管道后面一行，中间插一句 <code>echo</code>、一个 <code>if</code>、一行赋值，拿到的就是那个命令自己的状态。写进脚本里，往后加一行日志都可能把它打掉。</p>
+<h3><code>set -o pipefail</code></h3>
+<pre><code class="language-bash">$ ( set -o pipefail; ./fail-child.sh 2&gt;&amp;1 | tail -n 3 &gt;/dev/null; echo $? )
+1</code></pre>
+<p>100 次全 1。一行开关，语义是「管道中任一环节非 0，整条管道即非 0」。</p>
+<p>它是我第二推荐的写法，但有个坑：<code>pipefail</code> 是<strong>当前 shell 的选项</strong>，只对本次生效，所以要么写在脚本头（<code>set -euo pipefail</code>，全局生效，同时也会让脚本在任何非 0 处提前退出），要么用子 shell 包一层（如上面括号里）。写在 CI 的 <code>run:</code> 段里通常没问题；写进 <code>sh -c &quot;…&quot;</code> 的一行命令里，就得注意它作用在你粘进去的那个 shell 上。</p>
+<h2><code>$?</code> 自己还有三个坑</h2>
+<p>拿到退出码之后，还有三处会把它弄丢。三个都是本次现场跑出来的。</p>
+<p>第一个：<code>local</code> 加命令替换。</p>
+<pre><code class="language-bash">$ bash -c 'f(){ local o=$(./fail-child.sh 2&gt;&amp;1); echo 内=$?; }; f; echo 外=$?'
+内=0
+外=0</code></pre>
+<p><code>local</code> 自己是一条命令，它返回的 0 把赋值失败盖掉了。顶层不带 <code>local</code> 就正常：</p>
+<pre><code class="language-bash">$ bash -c 'out=$(./fail-child.sh 2&gt;&amp;1); echo &quot;顶层取到: $?&quot;'
+顶层取到: 1</code></pre>
+<p>写封装函数时栽在这里很常见，症状和「测试真的过了」一模一样，看不出区别。</p>
+<p>第二个：<code>set -e</code> 管不到管道。</p>
+<pre><code class="language-bash">$ bash -c 'set -e; ./fail-child.sh 2&gt;&amp;1 | cat &gt;/dev/null; echo &quot;set -e 没有拦下，仍执行到这里&quot;'
+set -e 没有拦下，仍执行到这里</code></pre>
+<p>脚本继续往下执行，整段退出 0。<code>set -e</code> 看的是管道末端 <code>cat</code> 的返回值。补上 <code>pipefail</code> 才拦得住：</p>
+<pre><code class="language-bash">$ bash -c 'set -eo pipefail; ./fail-child.sh 2&gt;&amp;1 | cat &gt;/dev/null; echo 不该出现'; echo $?
+1</code></pre>
+<p><code>不该出现</code> 没打印，整段退出 1。</p>
+<p>第三个是好事：函数会原样透传最后一条命令的状态。</p>
+<pre><code class="language-bash">$ bash -c 'f(){ ./fail-child.sh &gt;/dev/null 2&gt;&amp;1; }; f; echo &quot;函数返回: $?&quot;'
+函数返回: 1</code></pre>
+<p>所以把判定包成函数并不额外丢码——前提是函数体最后一行就是那条命令。末尾多一句 <code>echo</code>，透传出去的立刻变成 <code>echo</code> 的 0。</p>
+<p>顺带说一句对照组存在的理由。只跑失败样本，会得到「<code>tail</code> 那行 0/100」；但 0/100 也可能是「这个写法永远报失败」——那同样不能用。补一组 <code>exit 0</code> 的样本，8 种写法全部判 0，才能确认那四条橙色的真实含义是<strong>永远报通过</strong>，而不是永远报失败。判据的可信度，得两个方向都测。</p>
+<h2>把 8 行结果画在一起</h2>
+<svg viewBox="0 0 680 400" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;margin:20px 0;border:1px solid #E7E1D6;border-radius:4px;background:#fff">
+  <text x="24" y="28" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="14" font-weight="700" fill="#1F2937">图 2　8 种写法各 100 次，抓到失败几次</text>
+  <text x="24" y="48" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" fill="#6B7280">样本真实退出码恒为 1；对照组（退出 0）8 种写法全部判 0</text>
+  <rect x="470" y="16" width="12" height="12" fill="#C8102E"/>
+  <text x="488" y="26" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">能抓到</text>
+  <rect x="560" y="16" width="12" height="12" fill="#F08200"/>
+  <text x="578" y="26" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">抓不到</text>
+  <line x1="150" y1="70" x2="150" y2="366" stroke="#E7E1D6" stroke-width="1"/>
+  <line x1="150" y1="366" x2="554" y2="366" stroke="#E7E1D6" stroke-width="1"/>
+  <line x1="350" y1="72" x2="350" y2="366" stroke="#E7E1D6" stroke-width="1" stroke-dasharray="3 4"/>
+  <text x="150" y="384" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="10.5" fill="#9CA3AF">0</text>
+  <text x="350" y="384" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="10.5" fill="#9CA3AF">50</text>
+  <text x="550" y="384" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="10.5" fill="#9CA3AF">100</text>
+  <text x="138" y="87" text-anchor="end" font-family="ui-monospace,Consolas,monospace" font-size="11.5" fill="#374151">直接跑</text>
+  <rect x="150" y="74" width="400" height="18" fill="#C8102E"/>
+  <text x="558" y="88" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#374151">100</text>
+  <text x="138" y="125" text-anchor="end" font-family="ui-monospace,Consolas,monospace" font-size="11.5" fill="#374151">&gt; 日志 2&gt;&amp;1</text>
+  <rect x="150" y="112" width="400" height="18" fill="#C8102E"/>
+  <text x="558" y="126" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#374151">100</text>
+  <text x="138" y="163" text-anchor="end" font-family="ui-monospace,Consolas,monospace" font-size="11.5" fill="#374151">pipefail</text>
+  <rect x="150" y="150" width="400" height="18" fill="#C8102E"/>
+  <text x="558" y="164" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#374151">100</text>
+  <text x="138" y="201" text-anchor="end" font-family="ui-monospace,Consolas,monospace" font-size="11.5" fill="#374151">PIPESTATUS</text>
+  <rect x="150" y="188" width="400" height="18" fill="#C8102E"/>
+  <text x="558" y="202" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#374151">100</text>
+  <text x="138" y="239" text-anchor="end" font-family="ui-monospace,Consolas,monospace" font-size="11.5" fill="#374151">| tail</text>
+  <rect x="150" y="226" width="2" height="18" fill="#F08200"/>
+  <text x="162" y="240" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#F08200">0</text>
+  <text x="138" y="277" text-anchor="end" font-family="ui-monospace,Consolas,monospace" font-size="11.5" fill="#374151">| tee</text>
+  <rect x="150" y="264" width="2" height="18" fill="#F08200"/>
+  <text x="162" y="278" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#F08200">0</text>
+  <text x="138" y="315" text-anchor="end" font-family="ui-monospace,Consolas,monospace" font-size="11.5" fill="#374151">if ! cmd | tail</text>
+  <rect x="150" y="302" width="2" height="18" fill="#F08200"/>
+  <text x="162" y="316" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#F08200">0</text>
+  <text x="138" y="353" text-anchor="end" font-family="ui-monospace,Consolas,monospace" font-size="11.5" fill="#374151">&amp;&amp; echo 通过</text>
+  <rect x="150" y="340" width="2" height="18" fill="#F08200"/>
+  <text x="162" y="354" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#F08200">0</text>
+</svg>
+<p>四条红的是「能报错」，四条橙的是「永远报通过」——注意配色逻辑：<strong>红在这里表示结果可信，不是危险。</strong></p>
+<p>耗时那列（<code>ms_per_iter</code> 113–163）别当性能结论看。它的主体是子进程创建成本，两次运行之间的抖动比写法差异大；<code>ifneg</code> 那行的 163 我没拆原因，不猜。</p>
+<h2>仓库里真实复现一遍</h2>
+<p>上面是替身样本。换成项目里真实的构建脚本——<code>scripts/build-notes.mjs</code> 缺 frontmatter 字段时会 <code>exit 1</code>——故意放一个缺 <code>summary</code> 的笔记进去：</p>
+<pre><code class="language-bash">$ node scripts/build-notes.mjs --check; echo &quot;exit=$?&quot;
+构建失败：
+  - zz-bench-broken.md: 缺 summary
+exit=1</code></pre>
+<p>接管道，只接 stdout：</p>
+<pre><code class="language-bash">$ node scripts/build-notes.mjs --check | tail -n 3; echo &quot;exit=$?&quot;
+exit=0</code></pre>
+<p>屏幕上照样有那两行红字（它们走 stderr，没进管道），退出码变成了 0。</p>
+<p>接上 <code>2&gt;&amp;1</code>，把错误一起塞进管道——就是文章开头那种「屏幕上写着失败、结论说通过」：</p>
+<pre><code class="language-bash">$ node scripts/build-notes.mjs --check 2&gt;&amp;1 | tail -n 3; echo &quot;exit=$?&quot;
+构建失败：
+  - zz-bench-broken.md: 缺 summary
+exit=0</code></pre>
+<p>包一层 npm 也一样，<code>tail</code> 前面多了一个 npm 进程，不多一个 0 的可能：</p>
+<pre><code class="language-bash">$ npm run notes:check 2&gt;&amp;1 | tail -n 3; echo &quot;exit=$?&quot;
+
+构建失败：
+  - zz-bench-broken.md: 缺 summary
+exit=0</code></pre>
+<p>再挂 <code>&amp;&amp; echo</code>：</p>
+<pre><code class="language-bash">$ (npm run notes:check 2&gt;&amp;1 | tail -n 2) &amp;&amp; echo &quot;→ 判定：全部通过&quot;
+构建失败：
+  - zz-bench-broken.md: 缺 summary
+→ 判定：全部通过</code></pre>
+<p>两行错误紧跟着一句「全部通过」。这就是假绿长什么样。</p>
+<p>换回正确写法，两种都对：</p>
+<pre><code class="language-bash">$ set -o pipefail
+$ node scripts/build-notes.mjs --check 2&gt;&amp;1 | tail -n 2; echo &quot;exit=$?&quot;
+构建失败：
+  - zz-bench-broken.md: 缺 summary
+exit=1
+
+$ node scripts/build-notes.mjs --check &gt; notes-check.log 2&gt;&amp;1; echo &quot;exit=$?&quot;
+exit=1</code></pre>
+<p>实验完删掉样本，构建回到 2 篇、退出 0（那时本篇还没入库）。</p>
+<h2>管道不是免费的</h2>
+<p>顺手测了一件事：不加管道的判定是不是更省。200 次循环：</p>
+<pre><code class="language-text">内置 true 200 次: 67ms
+外部 /usr/bin/true 200 次: 6035ms
+echo hi | /usr/bin/true 200 次: 10053ms
+echo hi | tail -n 1 200 次: 10751ms</code></pre>
+<p>折算单次：内置命令 0.34ms，起一个外部进程 30.2ms，再加一段管道 50.3ms。在这台 Windows 的 Git Bash 上，<strong>每加一个 <code>| tail</code> 大约 54ms</strong>。</p>
+<p>所以「用管道看最后几行」不只是判定失效，还在一轮 200 次的循环里多花 10.7 秒。这个数字是 cygwin 的进程创建成本，Linux 上没测，不推广——但即使只有 5ms，判断依据也不该是性能，而是它对不对。</p>
+<h2>真实规模：455 行，没有一行是判据</h2>
+<p>同一台机上把完整校验跑一遍：</p>
+<pre><code class="language-bash">$ npm run verify &gt; verify-full.log 2&gt;&amp;1; echo &quot;exit=$?&quot;
+exit=0</code></pre>
+<p>耗时 46.78 秒，输出 455 行、24358 字节。里面有 32 个测试文件 384 个测试（12.41 秒）、MCP E2E 125/125、服务端 E2E 21/21、宿主冒烟 21/21，以及网页校验的一串 <code>✓</code>——带勾的行 295 行，明写「通过」字样的 6 行。</p>
+<p>第二次用 <code>judge.sh</code> 包着跑同一命令：退出码 0，耗时 25 秒，输出 451 行。</p>
+<p>同一个命令、同一台机，两次耗时差近一倍。<strong>耗时不能当判据</strong>：它随磁盘缓存和构建产物状态浮动，跟「代码对不对」没有稳定关系。455 行输出也不能当判据——人眼只能看最后 5 行，中间那 450 行没人会逐行读。剩下唯一稳定的信号就是退出码。</p>
+<h2>可以抄走的判定脚本</h2>
+<svg viewBox="0 0 680 360" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;margin:20px 0;border:1px solid #E7E1D6;border-radius:4px;background:#fff">
+  <text x="24" y="28" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="14" font-weight="700" fill="#1F2937">图 3　judge.sh 的判定链</text>
+  <text x="24" y="48" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" fill="#6B7280">全程不经过管道：输出落文件，退出码在下一句取值，最后原样外传</text>
+  <rect x="140" y="68" width="400" height="46" rx="4" fill="#FDFBF7" stroke="#E7E1D6" stroke-width="1.5"/>
+  <text x="340" y="88" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" font-weight="700" fill="#1F2937">第一步：整条命令的输出写进日志</text>
+  <text x="340" y="105" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#6B7280">"$@" &gt;"$LOG" 2&gt;&amp;1</text>
+  <line x1="340" y1="114" x2="340" y2="136" stroke="#6B7280" stroke-width="1.4"/>
+  <path d="M335 130 L340 138 L345 130 Z" fill="#6B7280"/>
+  <rect x="140" y="138" width="400" height="46" rx="4" fill="#FDFBF7" stroke="#E7E1D6" stroke-width="1.5"/>
+  <text x="340" y="158" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" font-weight="700" fill="#1F2937">第二步：紧接下一句取退出码</text>
+  <text x="340" y="175" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#6B7280">RC=$?</text>
+  <line x1="340" y1="184" x2="340" y2="206" stroke="#6B7280" stroke-width="1.4"/>
+  <path d="M335 200 L340 208 L345 200 Z" fill="#6B7280"/>
+  <rect x="220" y="208" width="240" height="44" rx="4" fill="#FFF" stroke="#C8102E" stroke-width="1.5"/>
+  <text x="340" y="235" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12.5" font-weight="700" fill="#A60F26">RC 是否等于 0</text>
+  <path d="M340 252 L340 272 L205 272 L205 288" fill="none" stroke="#6B7280" stroke-width="1.4"/>
+  <path d="M200 282 L205 290 L210 282 Z" fill="#6B7280"/>
+  <path d="M340 272 L495 272 L495 288" fill="none" stroke="#F08200" stroke-width="1.4"/>
+  <path d="M490 282 L495 290 L500 282 Z" fill="#F08200"/>
+  <text x="255" y="265" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11.5" fill="#6B7280">是</text>
+  <text x="425" y="265" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11.5" fill="#F08200">否</text>
+  <rect x="60" y="290" width="290" height="58" rx="4" fill="#FDFBF7" stroke="#E7E1D6" stroke-width="1.5"/>
+  <text x="205" y="311" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" font-weight="700" fill="#1F2937">判定通过 → exit 0</text>
+  <text x="205" y="331" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">日志尾部照样打印，供人核对</text>
+  <rect x="370" y="290" width="250" height="58" rx="4" fill="#FDFBF7" stroke="#F08200" stroke-width="1.5"/>
+  <text x="495" y="311" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" font-weight="700" fill="#1F2937">判定失败 → exit 1</text>
+  <text x="495" y="331" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">打印末 N 行 + 日志路径</text>
+</svg>
+<pre><code class="language-bash">#!/usr/bin/env bash
+# judge.sh —— 只用「真实退出码」判定通过与否
+# 用法: ./judge.sh --tail 20 --log /tmp/v.log -- npm run verify
+set -u
+TAILN=8
+LOG=&quot;&quot;
+while [ $# -gt 0 ]; do
+  case &quot;$1&quot; in
+    --tail) TAILN=&quot;$2&quot;; shift 2 ;;
+    --log)  LOG=&quot;$2&quot;;   shift 2 ;;
+    --)     shift; break ;;
+    *)      break ;;
+  esac
+done
+[ -n &quot;$LOG&quot; ] || LOG=&quot;$(mktemp -t judge-XXXXXX.log)&quot;
+
+SECONDS=0
+&quot;$@&quot; &gt;&quot;$LOG&quot; 2&gt;&amp;1
+RC=$?
+ELAPSED=$SECONDS
+
+printf '退出码 %s ｜ 耗时 %ss ｜ 输出 %s 行 ｜ 日志 %s\n' \
+  &quot;$RC&quot; &quot;$ELAPSED&quot; &quot;$(wc -l &lt;&quot;$LOG&quot;)&quot; &quot;$LOG&quot;
+tail -n &quot;$TAILN&quot; &quot;$LOG&quot;
+[ &quot;$RC&quot; -eq 0 ] &amp;&amp; echo '判定：通过' || echo &quot;判定：失败（退出码 $RC）&quot; &gt;&amp;2
+exit &quot;$RC&quot;</code></pre>
+<p>对失败样本和通过样本各跑一次：</p>
+<pre><code class="language-text">$ ./judge.sh --tail 3 -- ./fail-child.sh; echo 上层退出码=$?
+退出码 1 ｜ 耗时 0s ｜ 输出 41 行 ｜ 日志 /tmp/judge-YWfw7F.log
+ok 39 - case_should_pass
+ok 40 - case_should_pass
+FAIL 1 test failed
+判定：失败（退出码 1）
+上层退出码=1</code></pre>
+<pre><code class="language-text">$ ./judge.sh --tail 4 --log verify-via-judge.log -- npm run verify; echo 上层退出码=$?
+退出码 0 ｜ 耗时 25s ｜ 输出 451 行 ｜ 日志 verify-via-judge.log
+✓ 首页 raw &lt; 110KB（单文件 + 一张赞赏码） — 103.0KB
+✓ 首页 gzip &lt; 40KB（实际传输体积） — 30.7KB
+
+全部通过
+判定：通过
+上层退出码=0</code></pre>
+<p>三条使用口径：</p>
+<ol><li><strong>不要把 <code>judge.sh</code> 再接到管道后面。</strong> <code>./judge.sh ... | tail</code> 会重新把退出码换掉，前面所有工作白做。要看尾部，用 <code>--tail</code>。</li><li><strong><code>exit &quot;$RC&quot;</code> 必须有。</strong> 判定正确但退出码归零，上一层照样被骗。这个脚本里它是倒数第二行，删掉就等于把 <code>&amp;&amp; echo</code> 那句又写了一遍。</li><li><strong>失败时先看日志路径，再看尾部。</strong> 尾部 8 行只够定位「哪一关挂了」，真正的原因往往在中间。</li></ol>
+<h2>边界与未验证</h2>
+<ul><li>本文所有数字来自 Git Bash 5.3.15 / Windows / 2026-12-10 的同一台机。Linux 与 macOS 未测，进程创建成本那 50ms 不能跨平台外推。</li><li><code>${PIPESTATUS[0]}</code> 是 bash 的数组；dash / busybox sh 上有没有<strong>我没能验证</strong>——这台机的 <code>/bin/sh</code> 就是 bash 的副本，换不了 shell。保险起见，跨环境就用 <code>pipefail</code> 或重定向。</li><li>zsh 下 <code>pipefail</code> 与 <code>PIPESTATUS</code> 的行为未测。</li><li>脚本里的 <code>mktemp -t</code> 在 macOS 上模板参数形式不同，未测。</li><li>文章开头两条「判定错」的记录来自本仓库 <code>.workbuddy/memory/</code>，是当时的过程记录，不是本次重跑。本次重跑的东西全部在上面。</li></ul>
+<p>一句话收尾：<strong>判据只能有一个，而且必须是退出码。</strong> 屏幕上那行红字是给人看的，不是给机器看的——两者混用，就是「构建失败 / 全部通过」这种句子诞生的地方。</p>
+  </article>
+  <div class="pager"><span></span><a href="/notes/2026-12-09-match-card-crypto-cost.html" style="text-align:right"><span class="dir">更早的一篇 →</span>签发一张卡 0.67 毫秒，验一张 1.2 毫秒</a></div>
+</main>
+<footer>
+  <div class="ft">
+    <div class="row">
+      <a href="/">项目说明</a>
+      <a href="/notes/">全部笔记</a>
+      <a href="https://github.com/hongxian-dev/hongxian">GitHub</a>
+      <a href="mailto:hello@hongxian.dev">hello@hongxian.dev</a>
+    </div>
+    <div class="sep"></div>
+    <div class="fine">
+      <b>备案信息</b>　<a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener">沪ICP备2026058718号</a><br>
+      本站为个人技术笔记站点，非经营性，不提供交互式服务，不收集访客个人信息。<br>
+      页面零外部请求：无统计脚本、无第三方字体、无 Cookie。　代码 MIT 许可，协议规范 CC-BY-SA 4.0
+    </div>
+  </div>
+</footer>
+</body>
+</html>

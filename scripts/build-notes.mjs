@@ -28,9 +28,12 @@ const MARK_END = '<!-- NOTES:END -->';
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const fmtDate = (d) => (d || '').replace(/-/g, '.');
 
-/** 中英混排字数估算：汉字按 1，西文按词 */
+/** 中英混排字数估算：汉字按 1，西文按词。SVG 等 :::raw 容器不算字数。 */
 function countWords(md) {
-  const text = md.replace(/```[\s\S]*?```/g, ' ').replace(/[#>*`|-]/g, ' ');
+  const text = md
+    .replace(/:::raw[\s\S]*?:::/g, ' ')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/[#>*`|-]/g, ' ');
   const cjk = (text.match(/[\u4e00-\u9fa5]/g) || []).length;
   const en = (text.replace(/[\u4e00-\u9fa5]/g, ' ').match(/[A-Za-z0-9]+/g) || []).length;
   return cjk + en;

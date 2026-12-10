@@ -104,8 +104,8 @@ footer{border-top:1px solid var(--line);background:var(--paper-2);padding:34px 0
   <p class="lede">把匹配卡的签发与验签拆成可单独计时的小段，在同一台机上各跑数百到两千次，得到签名、验签、AES-GCM、HKDF、Argon2id 各自的真实开销，并记录一次基准把「拒绝路径」当成正例的翻车过程。文末附可直接运行的脚本。</p>
   <div class="meta">
     <span>2026.12.09</span>
-    <span>约 4221 字</span>
-    <span>11 分钟</span>
+    <span>约 2659 字</span>
+    <span>7 分钟</span>
     <span class="tag">密码学</span><span class="tag">性能</span><span class="tag">Node</span><span class="tag">实测</span>
   </div>
   <article>
@@ -317,7 +317,7 @@ console.log('Argon2id 解锁', (performance.now() - t).toFixed(0) + 'ms');</code
 <ul><li>单机单次：win32、Node 24、Intel Ultra 5 125H，纯 JS 实现，没有 native 加速。换机器绝对值会变。</li><li>手机端<strong>未验证</strong>：移动端 JS 引擎与频率都不同，绝对值一定不同，但「验签 ≫ 加解密 ≫ 派生」这个比例关系我认为会保持——这是推测，不是实测，所以标在这里。</li><li><strong>未测</strong>：Bun / Deno 运行时、WebCrypto 后端、Ed25519 批量验签（batch verification）。批量验签如果成立，能把 50 张卡的成本压掉一大截，这是唯一值得试的优化方向。</li><li>文中所有耗时、体积、退出状态均来自上面这一次运行；<code>valid=true</code> 那一行是这些数字成立的前提。</li></ul>
 <p>这笔账的意义不是「很快」，而是知道哪一段才值得动手。对我这个项目来说，答案很干脆：卡的密码学别碰，去把密钥库的解锁缓存做对。</p>
   </article>
-  <div class="pager"><span></span><a href="/notes/2026-12-06-npm-publish-verification.html" style="text-align:right"><span class="dir">更早的一篇 →</span>判断一个包发没发出去，四种办法里三种会骗人</a></div>
+  <div class="pager"><a href="/notes/2026-12-10-exit-code-judgment.html"><span class="dir">← 更新的一篇</span>退出码被管道吞掉：8 种判法的实测</a><a href="/notes/2026-12-06-npm-publish-verification.html" style="text-align:right"><span class="dir">更早的一篇 →</span>判断一个包发没发出去，四种办法里三种会骗人</a></div>
 </main>
 <footer>
   <div class="ft">
