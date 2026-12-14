@@ -262,10 +262,17 @@ npx -y @hongxian/mcp --print-config list       # 全部可用目标</pre>
 <!-- NOTES:START -->
     <div class="notes">
       <div class="notes-hd">
-        <h2>技术笔记<span class="cnt">3 篇</span></h2>
+        <h2>技术笔记<span class="cnt">4 篇</span></h2>
         <a class="more" href="/notes/">全部 →</a>
       </div>
       <ul class="nlist">
+      <li>
+        <a href="/notes/2026-12-14-mcp-cold-start-cost.html">
+          <span class="nd">2026.12.14</span>
+          <span class="nt">MCP 冷启动：300 毫秒花在哪一层</span>
+          <span class="ns">三条安装路径交错实测各 10 轮，到 tools/list 的中位耗时分别是 361、384、1136 毫秒。再把 300 毫秒拆到包一级：MCP SDK 吃掉 160 毫秒，注册 21 个工具只花 6 毫秒。附一个顺序测会把 5 毫秒测成 30 毫秒的对照，以及可直接抄走的交错计时脚本。</span>
+        </a>
+      </li>
       <li>
         <a href="/notes/2026-12-10-exit-code-judgment.html">
           <span class="nd">2026.12.10</span>

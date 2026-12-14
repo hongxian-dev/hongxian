@@ -102,9 +102,16 @@ footer{border-top:1px solid var(--line);background:var(--paper-2);padding:34px 0
   <div class="kicker">INDEX / 全部笔记</div>
   <h1>技术笔记</h1>
   <p class="lede">这里记录 AI Agent 工程里实际踩到的问题：判断依据、实测数据、以及为什么最后选了某一种做法。每篇都尽量能复现。</p>
-  <div class="meta"><span>共 3 篇</span><span>持续更新</span></div>
+  <div class="meta"><span>共 4 篇</span><span>持续更新</span></div>
   <article>
     <ul class="arch">
+      <li>
+        <a href="/notes/2026-12-14-mcp-cold-start-cost.html">
+          <span class="d">2026.12.14</span>
+          <span class="t">MCP 冷启动：300 毫秒花在哪一层</span>
+          <span class="s">三条安装路径交错实测各 10 轮，到 tools/list 的中位耗时分别是 361、384、1136 毫秒。再把 300 毫秒拆到包一级：MCP SDK 吃掉 160 毫秒，注册 21 个工具只花 6 毫秒。附一个顺序测会把 5 毫秒测成 30 毫秒的对照，以及可直接抄走的交错计时脚本。</span>
+        </a>
+      </li>
       <li>
         <a href="/notes/2026-12-10-exit-code-judgment.html">
           <span class="d">2026.12.10</span>

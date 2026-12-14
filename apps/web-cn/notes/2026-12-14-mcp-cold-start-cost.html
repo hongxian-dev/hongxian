@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MCP 冷启动：300 毫秒花在哪一层 · 红线技术笔记</title>
+<meta name="description" content="三条安装路径交错实测各 10 轮，到 tools/list 的中位耗时分别是 361、384、1136 毫秒。再把 300 毫秒拆到包一级：MCP SDK 吃掉 160 毫秒，注册 21 个工具只花 6 毫秒。附一个顺序测会把 5 毫秒测成 30 毫秒的对照，以及可直接抄走的交错计时脚本。">
+<meta name="theme-color" content="#C8102E">
+<link rel="canonical" href="https://hongxian.red/notes/2026-12-14-mcp-cold-start-cost.html">
+<meta property="og:title" content="MCP 冷启动：300 毫秒花在哪一层 · 红线技术笔记">
+<meta property="og:description" content="三条安装路径交错实测各 10 轮，到 tools/list 的中位耗时分别是 361、384、1136 毫秒。再把 300 毫秒拆到包一级：MCP SDK 吃掉 160 毫秒，注册 21 个工具只花 6 毫秒。附一个顺序测会把 5 毫秒测成 30 毫秒的对照，以及可直接抄走的交错计时脚本。">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://hongxian.red/notes/2026-12-14-mcp-cold-start-cost.html">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 240'%3E%3Cpath d='M120 200C70 164 36 128 36 92C36 66 56 54 78 60C96 65 112 80 120 96C128 80 144 65 162 60C184 54 204 66 204 92C204 128 170 164 120 200Z' fill='none' stroke='%23C8102E' stroke-width='16' stroke-linejoin='round'/%3E%3Ccircle cx='120' cy='124' r='44' fill='%23C8102E'/%3E%3Ccircle cx='106' cy='120' r='9' fill='%23FDFBF7'/%3E%3Ccircle cx='134' cy='120' r='9' fill='%23FDFBF7'/%3E%3C/svg%3E">
+<style>
+:root{--red:#C8102E;--red-deep:#A60F26;--red-tint:#FBEAEC;--orange:#F08200;--ink:#1F2937;--ink-2:#374151;--muted:#6B7280;--faint:#9CA3AF;--paper:#FDFBF7;--paper-2:#F6F2EA;--line:#E7E1D6;
+--sans:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
+--mono:ui-monospace,Consolas,'Courier New',monospace;--serif:Georgia,'Times New Roman',serif}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.8;-webkit-font-smoothing:antialiased}
+::selection{background:var(--red);color:#fff}
+a{color:var(--red);text-decoration:none;border-bottom:1px solid rgba(200,16,46,.28)}
+a:hover{color:var(--red-deep);border-bottom-color:var(--red-deep)}
+:focus-visible{outline:2px solid var(--red);outline-offset:3px;border-radius:3px}
+.wrap{max-width:760px;margin:0 auto;padding:0 26px}
+header{border-bottom:1px solid var(--line);background:var(--paper)}
+.hd{max-width:760px;margin:0 auto;padding:18px 26px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.logo{display:flex;align-items:center;gap:9px;font-weight:800;letter-spacing:2px;font-size:16px;border:0;color:var(--ink)}
+.logo svg{width:26px;height:26px}
+.logo em{font-family:var(--serif);font-style:italic;font-weight:400;font-size:11px;color:var(--faint);letter-spacing:1px}
+.hd nav{margin-left:auto;display:flex;gap:20px;font-size:13.5px}
+.hd nav a{color:var(--ink-2);border:0;padding:2px 0}
+.hd nav a:hover{color:var(--red)}
+.hd nav a.on{color:var(--red)}
+main{padding:40px 0 10px}
+.kicker{font-family:var(--mono);font-size:12px;letter-spacing:2px;color:var(--red);text-transform:uppercase;margin-bottom:14px}
+h1{font-size:clamp(25px,4.2vw,34px);line-height:1.35;letter-spacing:-.4px;font-weight:800;margin-bottom:14px}
+.lede{font-size:16.5px;color:var(--ink-2);max-width:38em;margin-bottom:20px}
+.meta{display:flex;flex-wrap:wrap;gap:6px 16px;font-family:var(--mono);font-size:12px;color:var(--muted);padding-bottom:26px;border-bottom:1px solid var(--line)}
+.meta span::before{content:"·";margin-right:6px;color:var(--faint)}
+.meta span:first-child::before{content:none;margin:0}
+.tag{display:inline-block;font-family:var(--mono);font-size:11px;color:var(--red);border:1px solid rgba(200,16,46,.3);padding:1px 7px;border-radius:3px;margin-right:6px;letter-spacing:.5px}
+article{padding:30px 0 20px}
+article h2{font-size:21px;font-weight:800;letter-spacing:-.2px;margin:36px 0 14px;padding-top:6px}
+article h3{font-size:17px;font-weight:800;margin:26px 0 10px}
+article h4{font-size:15px;font-weight:700;margin:20px 0 8px;color:var(--ink-2)}
+article p{margin-bottom:16px;color:var(--ink-2)}
+article strong{color:var(--ink);font-weight:700}
+article ul,article ol{margin:0 0 16px;padding-left:1.4em;color:var(--ink-2)}
+article li{margin-bottom:8px}
+article li::marker{color:var(--red)}
+article code{font-family:var(--mono);font-size:13px;background:var(--paper-2);padding:1.5px 5px;border-radius:3px;color:var(--ink)}
+article pre{background:#fff;border:1px solid var(--line);border-left:3px solid var(--red);padding:14px 16px;overflow-x:auto;margin:16px 0;border-radius:0 4px 4px 0}
+article pre code{background:none;padding:0;font-size:12.5px;line-height:1.7;color:var(--ink-2)}
+article blockquote{border-left:2px solid var(--line);padding:2px 0 2px 18px;margin:18px 0;color:var(--muted);font-size:15px}
+article blockquote p:last-child{margin-bottom:0}
+article hr{border:0;border-top:1px solid var(--line);margin:30px 0}
+article img{max-width:100%;height:auto;margin:18px 0;border:1px solid var(--line);border-radius:4px}
+.tbl-wrap{overflow-x:auto;margin:18px 0}
+article table{width:100%;border-collapse:collapse;font-size:13.5px}
+article th{text-align:left;font-weight:700;font-size:12px;letter-spacing:.5px;color:var(--muted);padding:8px 10px;border-bottom:1.5px solid var(--line);white-space:nowrap}
+article td{padding:10px;border-bottom:1px solid var(--line);color:var(--ink-2);vertical-align:top}
+article td:first-child{color:var(--ink);font-weight:600;white-space:nowrap}
+.box{border:1px solid var(--line);border-left:3px solid var(--faint);padding:14px 16px;margin:20px 0;background:var(--paper-2);font-size:14px}
+.box b{display:block;font-size:12.5px;letter-spacing:1px;text-transform:uppercase;margin-bottom:6px;color:var(--muted)}
+.box p{font-size:14px;margin-bottom:10px}
+.box p:last-child{margin-bottom:0}
+.box-tip{border-left-color:var(--red)}
+.box-tip b{color:var(--red)}
+.box-warn{border-left-color:var(--orange);background:#FDF7ED}
+.box-warn b{color:#B25A00}
+.pager{display:flex;justify-content:space-between;gap:16px;border-top:1px solid var(--line);margin-top:36px;padding:22px 0 10px;font-size:14px}
+.pager a{border:0;max-width:48%}
+.pager .dir{display:block;font-family:var(--mono);font-size:11px;color:var(--faint);letter-spacing:1px}
+footer{border-top:1px solid var(--line);background:var(--paper-2);padding:34px 0 46px;margin-top:30px}
+.ft{max-width:760px;margin:0 auto;padding:0 26px;font-size:12.5px;color:var(--muted);line-height:2}
+.ft .row{display:flex;flex-wrap:wrap;gap:6px 20px;margin-bottom:10px}
+.ft a{color:var(--muted);border-bottom-color:var(--line)}
+.ft a:hover{color:var(--red)}
+.ft .sep{height:1px;background:var(--line);margin:16px 0}
+.ft .fine{font-size:11.5px;color:var(--faint);line-height:1.9}
+.ft .fine b{color:var(--muted);font-weight:600}
+@media(max-width:620px){main{padding:28px 0 0}article{padding:22px 0}.hd nav{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="hd">
+    <a class="logo" href="/">
+      <svg viewBox="0 0 240 240" aria-hidden="true"><path d="M120 200C70 164 36 128 36 92C36 66 56 54 78 60C96 65 112 80 120 96C128 80 144 65 162 60C184 54 204 66 204 92C204 128 170 164 120 200Z" fill="none" stroke="#C8102E" stroke-width="16" stroke-linejoin="round"/><circle cx="120" cy="124" r="44" fill="#C8102E"/><circle cx="106" cy="120" r="8.5" fill="#FDFBF7"/><circle cx="134" cy="120" r="8.5" fill="#FDFBF7"/></svg>
+      红线 <em>HONGXIAN</em>
+    </a>
+    <nav>
+      <a href="/" class="">项目</a>
+      <a href="/notes/" class="on">笔记</a>
+      <a href="https://github.com/hongxian-dev/hongxian">GitHub</a>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <div class="kicker">技术笔记 / 2026-12-14</div>
+  <h1>MCP 冷启动：300 毫秒花在哪一层</h1>
+  <p class="lede">三条安装路径交错实测各 10 轮，到 tools/list 的中位耗时分别是 361、384、1136 毫秒。再把 300 毫秒拆到包一级：MCP SDK 吃掉 160 毫秒，注册 21 个工具只花 6 毫秒。附一个顺序测会把 5 毫秒测成 30 毫秒的对照，以及可直接抄走的交错计时脚本。</p>
+  <div class="meta">
+    <span>2026.12.14</span>
+    <span>约 2694 字</span>
+    <span>7 分钟</span>
+    <span class="tag">MCP</span><span class="tag">启动耗时</span><span class="tag">实测</span><span class="tag">工程习惯</span>
+  </div>
+  <article>
+<p>stdio 模式的 MCP 服务，是一个子进程。宿主启动或重连时才把它拉起来，之后用 JSON-RPC 跟它说话。所以它的启动时间不是内部指标，是用户等第一句回答时的那段空白——这段时间里没有加载动画，也没人可以插话。</p>
+<p>前三篇分别写的是「npm 包到底发出去没有」「一次密码学操作有多贵」「退出码凭什么算通过」。这篇换对象：同一台机器、同一份 <code>dist</code>，从三个不同的起点把一个已有服务拉起来，量到它把 21 个工具列出来为止。</p>
+<h2>先说结论</h2>
+<p>三条路径交错跑（每轮各一次，共 10 轮），统一量到 <code>tools/list</code> 的响应帧：</p>
+<div class="tbl-wrap"><table><thead><tr><th>起点</th><th>中位耗时</th><th>最小</th><th>相对基线</th><th>结论</th></tr></thead><tbody><tr><td><code>node packages/mcp/dist/index.js</code></td><td>361ms</td><td>336ms</td><td>1.00×</td><td>基线，也是上限</td></tr><tr><td>全局安装后的 bin（<code>.cmd</code> shim）</td><td>384ms</td><td>355ms</td><td>1.06×</td><td>多付 23 毫秒，可接受</td></tr><tr><td><code>npx -y @hongxian/mcp@0.1.2</code></td><td>1136ms</td><td>1116ms</td><td>3.14×</td><td>别写进安装物料</td></tr></tbody></table></div>
+<p>差的那 775 毫秒跟服务本身无关，全部花在 npm 身上：包名解析、缓存查找、确定 bin、再 spawn node。包已缓存在本地也一样，因为这一层在每次启动时都要重走一遍。</p>
+<h2>测试台</h2>
+<p>Windows 10.0.26300（Intel Core Ultra 5 125H），node v24.14.0，npm 11.9.0。被测对象是本仓库 <code>packages/mcp/dist/index.js</code>，用 <code>npm run build</code> 现场构建的产物。</p>
+<p>握手序列固定三步，计时终点是 <code>tools/list</code> 那一帧的响应落进管道：</p>
+<pre><code>spawn(node, ['packages/mcp/dist/index.js'])   // t0
+→ initialize                                  // 记下 init 时刻
+→ notifications/initialized
+→ tools/list                                  // 到这一帧响应为 T</code></pre>
+<p>用交错而不是「A 跑完 20 次再跑 B 跑 20 次」，是因为这台机器的漂移比多数优化效应还大——下面有一节专门算这笔账。</p>
+<p>几处刻意固定住的条件：npx 那一路锁死版本号 <code>@0.1.2</code> 而不是 <code>latest</code>，否则每次启动多一次 dist-tag 查询，量的就不只是启动；每个变体都重新 spawn 进程，测完立刻 kill，不复用、不预热；仓库内直跑与 npx 用的是同一个 tarball 里的同一份 <code>dist</code>，产物层面没有差异。</p>
+<svg viewBox="0 0 680 300" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;margin:20px 0;border:1px solid #E7E1D6;border-radius:4px;background:#fff">
+  <text x="24" y="30" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="14" font-weight="700" fill="#1F2937">图 1　同一个服务，三个起点的启动耗时</text>
+  <text x="24" y="50" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" fill="#6B7280">统一量到 tools/list 响应；n=10 交错，取中位数；满轴 1200 毫秒</text>
+  <line x1="120" y1="70" x2="120" y2="250" stroke="#E7E1D6" stroke-width="1"/>
+  <line x1="250" y1="70" x2="250" y2="250" stroke="#E7E1D6" stroke-width="1"/>
+  <line x1="380" y1="70" x2="380" y2="250" stroke="#E7E1D6" stroke-width="1"/>
+  <line x1="510" y1="70" x2="510" y2="250" stroke="#E7E1D6" stroke-width="1"/>
+  <line x1="640" y1="70" x2="640" y2="250" stroke="#E7E1D6" stroke-width="1"/>
+  <text x="112" y="101" text-anchor="end" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" fill="#1F2937">仓库内直跑</text>
+  <rect x="120" y="80" width="156" height="34" rx="3" fill="#1F2937"/>
+  <text x="284" y="102" font-family="ui-monospace,Consolas,monospace" font-size="12.5" font-weight="700" fill="#1F2937">361ms</text>
+  <text x="112" y="161" text-anchor="end" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" fill="#1F2937">全局安装后 bin</text>
+  <rect x="120" y="140" width="166" height="34" rx="3" fill="#C8102E"/>
+  <text x="294" y="162" font-family="ui-monospace,Consolas,monospace" font-size="12.5" font-weight="700" fill="#C8102E">384ms</text>
+  <text x="112" y="221" text-anchor="end" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" fill="#1F2937">npx -y 拉起</text>
+  <rect x="120" y="200" width="492" height="34" rx="3" fill="#F08200"/>
+  <text x="620" y="222" font-family="ui-monospace,Consolas,monospace" font-size="12.5" font-weight="700" fill="#A60F26">1136ms</text>
+  <line x1="120" y1="250" x2="640" y2="250" stroke="#1F2937" stroke-width="1.2"/>
+  <text x="120" y="268" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="10.5" fill="#6B7280">0</text>
+  <text x="250" y="268" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="10.5" fill="#6B7280">300</text>
+  <text x="380" y="268" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="10.5" fill="#6B7280">600</text>
+  <text x="510" y="268" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="10.5" fill="#6B7280">900</text>
+  <text x="640" y="268" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="10.5" fill="#6B7280">1200ms</text>
+  <text x="24" y="290" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">多出的 775 毫秒是 npm 的解析开销，与服务代码无关——包早已缓存在本机。</text>
+</svg>
+<h2>300 毫秒是怎么切开的</h2>
+<p>单进程内顺序 <code>import</code>，各段相加即总时间；同一个脚本起 7 个进程，每段取中位：</p>
+<div class="tbl-wrap"><table><thead><tr><th>段</th><th>中位耗时</th><th>占合计 332ms</th></tr></thead><tbody><tr><td>node 本体启动（<code>node -e &quot;&quot;</code> 单独测）</td><td>57ms</td><td>17%</td></tr><tr><td><code>zod</code></td><td>13ms</td><td>4%</td></tr><tr><td><code>@hongxian/schema</code></td><td>13ms</td><td>4%</td></tr><tr><td><code>@hongxian/crypto</code></td><td>40ms</td><td>12%</td></tr><tr><td><code>@hongxian/core</code></td><td>13ms</td><td>4%</td></tr><tr><td><code>@modelcontextprotocol/sdk/server/mcp.js</code></td><td>160ms</td><td>48%</td></tr><tr><td>月老装配（<code>dist/server.js</code> 本身）</td><td>30ms</td><td>9%</td></tr><tr><td><code>createServer()</code>：注册 21 工具 + 8 prompts</td><td>6ms</td><td>2%</td></tr><tr><td>合计</td><td>332ms</td><td>100%</td></tr></tbody></table></div>
+<p>被测总时长是 361 毫秒，拆分只解释到 332 毫秒，剩下的 29 毫秒落在 stdio 首帧写出与进程收尾上，没有细测——这里如实留白，不硬摊。</p>
+<svg viewBox="0 0 680 320" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;margin:20px 0;border:1px solid #E7E1D6;border-radius:4px;background:#fff">
+  <text x="24" y="30" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="14" font-weight="700" fill="#1F2937">图 2　361 毫秒的构成（各段为本机中位值）</text>
+  <text x="24" y="50" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" fill="#6B7280">注册 21 个工具只占 6 毫秒：工具数量不是启动慢的原因</text>
+  <rect x="80" y="72" width="82" height="46" rx="2" fill="#1F2937"/>
+  <rect x="162" y="72" width="114" height="46" rx="2" fill="#C8102E"/>
+  <rect x="276" y="72" width="230" height="46" rx="2" fill="#A60F26"/>
+  <rect x="506" y="72" width="52" height="46" rx="2" fill="#F08200"/>
+  <rect x="558" y="72" width="42" height="46" rx="2" fill="#E7E1D6" stroke="#6B7280" stroke-width="0.8"/>
+  <text x="121" y="100" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="12" font-weight="700" fill="#FDFBF7">57</text>
+  <text x="219" y="100" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="12" font-weight="700" fill="#FDFBF7">79</text>
+  <text x="391" y="100" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="12" font-weight="700" fill="#FDFBF7">160ms</text>
+  <text x="532" y="100" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="12" font-weight="700" fill="#FDFBF7">36</text>
+  <text x="579" y="100" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" font-weight="700" fill="#1F2937">29</text>
+  <rect x="80" y="150" width="12" height="12" rx="2" fill="#1F2937"/>
+  <text x="100" y="160" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11.5" fill="#1F2937">node 本体启动　57ms（进程创建到此为止，不含任何依赖）</text>
+  <rect x="80" y="180" width="12" height="12" rx="2" fill="#C8102E"/>
+  <text x="100" y="190" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11.5" fill="#1F2937">依赖加载　79ms（zod 13　+ schema 13　+ crypto 40　+ core 13）</text>
+  <rect x="80" y="210" width="12" height="12" rx="2" fill="#A60F26"/>
+  <text x="100" y="220" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11.5" fill="#1F2937">MCP SDK　160ms（单项最大，且换不掉：传输与协议都在这里）</text>
+  <rect x="80" y="240" width="12" height="12" rx="2" fill="#F08200"/>
+  <text x="100" y="250" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11.5" fill="#1F2937">月老装配 30ms　+　注册 21 工具与 8 prompts　6ms</text>
+  <rect x="80" y="270" width="12" height="12" rx="2" fill="#E7E1D6" stroke="#6B7280" stroke-width="0.8"/>
+  <text x="100" y="280" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11.5" fill="#6B7280">未归因　29ms（stdio 首帧写出与进程收尾，未细测）</text>
+  <text x="24" y="306" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">段长按 361 毫秒满轴换算；五段相加 57+79+160+36+29=361。</text>
+</svg>
+<p>两件事值得记下来。</p>
+<p>第一，SDK 一项将近一半。它换不掉——<code>StdioServerTransport</code>、<code>McpServer</code>、<code>tools/list</code> 的响应编解码全在里面。想省这 160 毫秒，只能设法不进 SDK，那等于不用 MCP。</p>
+<p>第二，注册 21 个工具加 8 个 prompts，一共 6 毫秒，占 2%。<code>createServer()</code> 只是把 21 个工具定义挂到 map 上，真正花钱的 schema 构建早在 <code>import</code> 阶段就付过了。所以「工具太多导致启动慢」在这个量级上是错觉：把 21 个砍到 10 个，最多省 3 毫秒，用户感知不到；而 npx 那 775 毫秒是它的 250 倍。</p>
+<p>顺手把 crypto 那 40 毫秒也拆了——五个独立进程，各自中位：</p>
+<div class="tbl-wrap"><table><thead><tr><th>依赖</th><th>中位耗时</th></tr></thead><tbody><tr><td><code>@noble/curves/ed25519.js</code></td><td>24ms</td></tr><tr><td><code>@scure/bip39</code></td><td>6ms</td></tr><tr><td><code>hash-wasm</code></td><td>6ms</td></tr><tr><td><code>@noble/hashes/sha2.js</code></td><td>0.5ms</td></tr></tbody></table></div>
+<p>24 毫秒在 <code>@noble/curves</code> 的曲线表预计算上：Ed25519 的基点倍加表在模块加载时就算好了。这笔钱买的是签名速度，属于正当支出，不值得为 24 毫秒去改成延迟加载。</p>
+<h2>SDK 值不值这 280 毫秒</h2>
+<p>既然最大一项是 SDK，那就做一次代价明确的反证：手写一个最小 stdio 服务，<code>node:readline</code> 逐行读 JSON，只答 <code>initialize</code> 和 <code>tools/list</code>（同样列 21 个工具），不引 SDK、不引 zod。与月老交错跑，各 10 轮：</p>
+<div class="tbl-wrap"><table><thead><tr><th>实现</th><th>到 tools/list 的 p50</th><th>最小</th><th>它没有的东西</th></tr></thead><tbody><tr><td>月老（SDK + zod）</td><td>349ms</td><td>337ms</td><td>—</td></tr><tr><td>手写最小服务</td><td>65ms</td><td>59ms</td><td>输入校验、版本协商、能力声明、通知与进度、工具 schema 的类型保障</td></tr></tbody></table></div>
+<p>65 毫秒基本就是 node 本体的 57 毫秒，加上几十行读写的开销。也就是说 SDK 的价钱在 280 毫秒上下，买到的是「协议层不用自己保证正确」。</p>
+<p>这个价钱对月老这种服务是划算的：21 个工具、每个都带输入 schema、还要跟不同宿主的协议版本对齐。手写这些，省下的 280 毫秒迟早以 bug 的形式还回去——尤其是「宿主发来的 <code>initialize</code> 带了个没见过的版本号」这类只在真机上出现的情况。</p>
+<p>但它也划出一条线：如果你只是想给本地脚本套一个 MCP 壳，工具不超过三五个，也没有跨宿主兼容压力，这 280 毫秒是白花的。这张表的用途不是让人照抄最小实现，是让人知道自己在为哪一部分付钱。</p>
+<h2>这 300 毫秒只付一次</h2>
+<p>同一进程内连发两次 <code>tools/list</code>，n=10 轮：第一次 336 毫秒（含进程启动），第二次中位 1 毫秒，10 轮里的极值是 1.3 到 2.2 毫秒。</p>
+<p>也就是说，这 300 毫秒不是「每次调用都要交的税」，是进程创建的一次性成本，只在 spawn 那一刻付：宿主第一次连上，或者重连的时候。列 21 个工具、读一张卡、比一对画像，动作本身都在毫秒级。</p>
+<p>这直接改变了对策的方向。把 336 压到 300，收益 11%，要动 SDK 或改 crypto 的加载方式，还可能引入延迟加载的失败点；而「让用户不要每次都重新 spawn」的收益是 100%——但这件事不归服务端管，stdio 服务的生命周期由宿主决定。我们能做的只有保证自己的启动不含额外失败点：不出网、不读远程配置、不扫描大目录。这三条现在都成立。</p>
+<p>顺手把「装一次要多大」也量了。全局安装到临时前缀后：<code>node_modules</code> 31MB、1418 个 <code>.js</code> 文件、<code>added 106 packages</code>。而服务自身的产物 <code>packages/mcp/dist</code> 只有 570KB。也就是说，用户机器上落盘的体积里，我们的代码占不到 2%，其余全是依赖——包括那 160 毫秒的 SDK 和 24 毫秒的曲线表。</p>
+<h2>npx 多的那 775 毫秒</h2>
+<p><code>npx</code> 不是 <code>node</code> 的别名，它是个包管理器前端：解析 <code>@hongxian/mcp@0.1.2</code>、查本地缓存里有没有对应 tarball、没有就下载、解包、确定 bin 入口，最后才 spawn node。这条链在每次启动都完整走一遍。</p>
+<p>它省下的是别的东西：用户不用先装、不用管版本漂移、<code>npx -y</code> 一行就能进配置。所以真实的取舍不是「npx 慢所以别用」，而是：<strong>让用户每次多等 0.8 秒，换来零前置步骤。</strong> 我们自己的结论是——安装物料里保留 npx（它解决的是「没装过」那一步），但凡是有可能长期使用的用户，都值得在文末补一句「装一次、指向 bin，启动快三倍」。</p>
+<p>一次性的安装成本实测：<code>npm i -g --prefix &lt;临时目录&gt; @hongxian/mcp@0.1.2</code>，输出 <code>added 106 packages in 20s</code>，墙钟 20.7 秒。这 20 秒只付一次，换掉之后每次启动都省 775 毫秒。</p>
+<p>有一条我没测成，记在这里免得读者以为漏了：本想量「缓存完全为空时首次要多久」，把 <code>npm_config_cache</code> 指向一个空目录跑 <code>npx -y @hongxian/mcp@0.1.2 --version</code>。命令 1.5 秒就返回了，但事后查那个目录只有 4KB，tarball 根本没写进去——说明它没走我指定的缓存。所以「首次下载耗时」这篇不给数字。</p>
+<h2>顺序测会把 5 毫秒测成 30 毫秒</h2>
+<p>分层测完之后我想验证一个假说：既然 300 毫秒里有一大半是「解析 + 编译 JS」，那 Node 的编译缓存（<code>NODE_COMPILE_CACHE</code>）应该有效。这是一个只改环境变量、代码零改动的理想对照，适合拿来检验测法本身。</p>
+<p>先把缓存目录预热，1.8MB、279 个文件，确认缓存确实写进去了。然后三种量法：</p>
+<div class="tbl-wrap"><table><thead><tr><th>量法</th><th>基线 p50</th><th>开缓存 p50</th><th>Δ</th></tr></thead><tbody><tr><td>顺序：A 连跑 20 次，再 B 连跑 20 次（第一次）</td><td>356ms</td><td>362ms</td><td>+6ms</td></tr><tr><td>顺序：同一条命令再跑一遍</td><td>373ms</td><td>368ms</td><td>−5ms</td></tr><tr><td>交错：每轮 A、B 各一次，取 20 个配对差的中位</td><td>395ms</td><td>402ms</td><td>+5ms</td></tr></tbody></table></div>
+<p>顺序法两次跑出了相反的符号。而交错法的 20 个配对差，实际分布是 −60 到 +78 毫秒，开缓存更快的轮数 10/20，正好一半。</p>
+<p>结论有两层。表层：编译缓存这条路上没有可测收益，省下的量小于噪声。里层更要紧：<strong>同一份代码、同一条命令、各 20 次，p50 在不同轮次之间从 356 漂到 403 毫秒</strong>——在 Windows 上，杀毒扫描子进程、CPU 调度、文件缓存状态都会掺进来。这意味着任何小于 100 毫秒的「优化」，用「跑一遍 A、再跑一遍 B」的方式验证，得到的数字基本是噪声的另一种排法。</p>
+<svg viewBox="0 0 680 310" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;margin:20px 0;border:1px solid #E7E1D6;border-radius:4px;background:#fff">
+  <text x="24" y="30" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="14" font-weight="700" fill="#1F2937">图 3　三种量法给出的「编译缓存收益」</text>
+  <text x="24" y="50" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" fill="#6B7280">横轴为 Δ（开缓存 − 不开），0 线右侧表示更慢；灰带是单轮配对差的实测范围</text>
+  <rect x="276" y="80" width="331" height="110" fill="#E7E1D6" fill-opacity="0.45"/>
+  <text x="441" y="95" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="10.5" fill="#6B7280">单轮配对差 −60 ~ +78ms</text>
+  <line x1="228" y1="108" x2="612" y2="108" stroke="#E7E1D6" stroke-width="1"/>
+  <line x1="228" y1="140" x2="612" y2="140" stroke="#E7E1D6" stroke-width="1"/>
+  <line x1="228" y1="172" x2="612" y2="172" stroke="#E7E1D6" stroke-width="1"/>
+  <line x1="228" y1="76" x2="228" y2="196" stroke="#E7E1D6" stroke-width="1"/>
+  <line x1="612" y1="76" x2="612" y2="196" stroke="#E7E1D6" stroke-width="1"/>
+  <line x1="420" y1="76" x2="420" y2="196" stroke="#1F2937" stroke-width="1.2"/>
+  <line x1="228" y1="196" x2="612" y2="196" stroke="#1F2937" stroke-width="1.2"/>
+  <text x="228" y="212" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="10.5" fill="#6B7280">−80</text>
+  <text x="420" y="212" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="10.5" fill="#1F2937">0</text>
+  <text x="612" y="212" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="10.5" fill="#6B7280">+80</text>
+  <text x="210" y="112" text-anchor="end" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#1F2937">顺序测 · 第一次</text>
+  <circle cx="434" cy="108" r="5" fill="#C8102E"/>
+  <text x="446" y="112" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#A60F26">+6ms</text>
+  <text x="210" y="144" text-anchor="end" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#1F2937">顺序测 · 第二次</text>
+  <circle cx="408" cy="140" r="5" fill="#C8102E"/>
+  <text x="398" y="144" text-anchor="end" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#A60F26">−5ms</text>
+  <text x="210" y="176" text-anchor="end" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#1F2937">交错 · 配对差中位</text>
+  <circle cx="432" cy="172" r="5" fill="#F08200"/>
+  <text x="444" y="176" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#A60F26">+5ms</text>
+  <text x="270" y="245" text-anchor="end" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#1F2937">变体之间的 Δ</text>
+  <rect x="280" y="236" width="14" height="10" fill="#C8102E"/>
+  <text x="302" y="245" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#A60F26">+6ms</text>
+  <text x="270" y="273" text-anchor="end" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#1F2937">同一命令的漂移</text>
+  <rect x="280" y="264" width="113" height="10" fill="#6B7280"/>
+  <text x="401" y="273" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#1F2937">47ms</text>
+  <text x="24" y="298" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">效应 6 毫秒，漂移 47 毫秒：顺序测读到的通常是后者，符号会随轮次翻转。</text>
+</svg>
+<h2>抄走</h2>
+<p>计时脚本 47 行（含空行），交错 + 配对差，改一次 <code>NODE_COMPILE_CACHE</code> 那行就能量自己的东西：</p>
+<pre><code class="language-js">// node bench.mjs 20 —— 两变体交错，报 p50 与配对差区间
+import { spawn } from 'node:child_process';
+import { performance } from 'node:perf_hooks';
+
+const N = Number(process.argv[2] || 20);
+const med = (a) =&gt; [...a].sort((x, y) =&gt; x - y)[Math.floor(a.length / 2)];
+
+function once(env) {
+  return new Promise((resolve, reject) =&gt; {
+    const t0 = performance.now();
+    const p = spawn(process.execPath, ['dist/index.js'], { env });
+    let buf = '';
+    const timer = setTimeout(() =&gt; {
+      p.kill();
+      reject(new Error('timeout'));
+    }, 30000);
+    p.stdout.on('data', (b) =&gt; {
+      buf += b;
+      for (const line of buf.split('\n')) {
+        if (!line.startsWith('{')) continue;
+        const m = JSON.parse(line);
+        if (m.id === 1) p.stdin.write('{&quot;jsonrpc&quot;:&quot;2.0&quot;,' +
+          '&quot;method&quot;:&quot;notifications/initialized&quot;}\n' +
+          '{&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:2,&quot;method&quot;:&quot;tools/list&quot;,&quot;params&quot;:{}}\n');
+        if (m.id === 2) {
+          clearTimeout(timer);
+          p.kill();
+          return resolve(performance.now() - t0);
+        }
+      }
+    });
+    p.stdin.write('{&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:1,&quot;method&quot;:&quot;initialize&quot;,&quot;params&quot;:' +
+      '{&quot;protocolVersion&quot;:&quot;2024-11-05&quot;,&quot;capabilities&quot;:{},' +
+      '&quot;clientInfo&quot;:{&quot;name&quot;:&quot;bench&quot;,&quot;version&quot;:&quot;0&quot;}}}\n');
+  });
+}
+
+const A = [], B = [], d = [];
+for (let i = 0; i &lt; N; i++) {
+  const a = await once({ ...process.env });
+  const b = await once({ ...process.env, NODE_COMPILE_CACHE: './cc' });
+  A.push(a); B.push(b); d.push(b - a);
+}
+const ds = [...d].sort((x, y) =&gt; x - y);
+const lo = ds[0].toFixed(0), hi = ds[N - 1].toFixed(0);
+console.log(`A p50=${med(A).toFixed(0)} B p50=${med(B).toFixed(0)}`);
+console.log(`配对差中位=${med(d).toFixed(0)} 区间=[${lo},${hi}]`);</code></pre>
+<p>三条判据，比脚本更重要：</p>
+<ol><li><strong>小于 100 毫秒的差异，顺序测不算证据。</strong> 报配对差区间和「更快的轮数占几成」，别只报一个 Δ。要拿它做 CI 门禁的话，阈值必须按漂移带宽设：这台机器上 p50 自己就能漂 47 毫秒，阈值定在 50 毫秒以内，每次提交都会随机红。</li><li><strong>先确认对照真的生效再比时间。</strong> 编译缓存那组我先查了目录 1.8MB、279 个文件——缓存没写进去的话，那组数字测的是「什么都没改」。</li><li><strong>拆分表要允许不闭合。</strong> 332 对 361，差的 29 毫秒写「未归因」，比硬摊到某一段上诚实得多；一旦硬摊，后面所有决策都建在那个假数上。</li></ol>
+<p>回到最初的问题：一个 21 工具的 MCP 服务，从 spawn 到能列出工具，在这台 Windows 机器上是 300 到 400 毫秒，其中 160 毫秒交给 SDK、24 毫秒交给曲线表、6 毫秒交给工具注册。这个量级不值得优化代码，值得优化的是不要在每次连接时都重新走一遍 npm。</p>
+  </article>
+  <div class="pager"><span></span><a href="/notes/2026-12-10-exit-code-judgment.html" style="text-align:right"><span class="dir">更早的一篇 →</span>退出码被管道吞掉：8 种判法的实测</a></div>
+</main>
+<footer>
+  <div class="ft">
+    <div class="row">
+      <a href="/">项目说明</a>
+      <a href="/notes/">全部笔记</a>
+      <a href="https://github.com/hongxian-dev/hongxian">GitHub</a>
+      <a href="mailto:hello@hongxian.dev">hello@hongxian.dev</a>
+    </div>
+    <div class="sep"></div>
+    <div class="fine">
+      <b>备案信息</b>　<a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener">沪ICP备2026058718号</a><br>
+      本站为个人技术笔记站点，非经营性，不提供交互式服务，不收集访客个人信息。<br>
+      页面零外部请求：无统计脚本、无第三方字体、无 Cookie。　代码 MIT 许可，协议规范 CC-BY-SA 4.0
+    </div>
+  </div>
+</footer>
+</body>
+</html>

@@ -395,7 +395,7 @@ FAIL 1 test failed
 <ul><li>本文所有数字来自 Git Bash 5.3.15 / Windows / 2026-12-10 的同一台机。Linux 与 macOS 未测，进程创建成本那 50ms 不能跨平台外推。</li><li><code>${PIPESTATUS[0]}</code> 是 bash 的数组；dash / busybox sh 上有没有<strong>我没能验证</strong>——这台机的 <code>/bin/sh</code> 就是 bash 的副本，换不了 shell。保险起见，跨环境就用 <code>pipefail</code> 或重定向。</li><li>zsh 下 <code>pipefail</code> 与 <code>PIPESTATUS</code> 的行为未测。</li><li>脚本里的 <code>mktemp -t</code> 在 macOS 上模板参数形式不同，未测。</li><li>文章开头两条「判定错」的记录来自本仓库 <code>.workbuddy/memory/</code>，是当时的过程记录，不是本次重跑。本次重跑的东西全部在上面。</li></ul>
 <p>一句话收尾：<strong>判据只能有一个，而且必须是退出码。</strong> 屏幕上那行红字是给人看的，不是给机器看的——两者混用，就是「构建失败 / 全部通过」这种句子诞生的地方。</p>
   </article>
-  <div class="pager"><span></span><a href="/notes/2026-12-09-match-card-crypto-cost.html" style="text-align:right"><span class="dir">更早的一篇 →</span>签发一张卡 0.67 毫秒，验一张 1.2 毫秒</a></div>
+  <div class="pager"><a href="/notes/2026-12-14-mcp-cold-start-cost.html"><span class="dir">← 更新的一篇</span>MCP 冷启动：300 毫秒花在哪一层</a><a href="/notes/2026-12-09-match-card-crypto-cost.html" style="text-align:right"><span class="dir">更早的一篇 →</span>签发一张卡 0.67 毫秒，验一张 1.2 毫秒</a></div>
 </main>
 <footer>
   <div class="ft">
