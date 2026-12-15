@@ -291,7 +291,7 @@ console.log(`配对差中位=${med(d).toFixed(0)} 区间=[${lo},${hi}]`);</code>
 <ol><li><strong>小于 100 毫秒的差异，顺序测不算证据。</strong> 报配对差区间和「更快的轮数占几成」，别只报一个 Δ。要拿它做 CI 门禁的话，阈值必须按漂移带宽设：这台机器上 p50 自己就能漂 47 毫秒，阈值定在 50 毫秒以内，每次提交都会随机红。</li><li><strong>先确认对照真的生效再比时间。</strong> 编译缓存那组我先查了目录 1.8MB、279 个文件——缓存没写进去的话，那组数字测的是「什么都没改」。</li><li><strong>拆分表要允许不闭合。</strong> 332 对 361，差的 29 毫秒写「未归因」，比硬摊到某一段上诚实得多；一旦硬摊，后面所有决策都建在那个假数上。</li></ol>
 <p>回到最初的问题：一个 21 工具的 MCP 服务，从 spawn 到能列出工具，在这台 Windows 机器上是 300 到 400 毫秒，其中 160 毫秒交给 SDK、24 毫秒交给曲线表、6 毫秒交给工具注册。这个量级不值得优化代码，值得优化的是不要在每次连接时都重新走一遍 npm。</p>
   </article>
-  <div class="pager"><span></span><a href="/notes/2026-12-10-exit-code-judgment.html" style="text-align:right"><span class="dir">更早的一篇 →</span>退出码被管道吞掉：8 种判法的实测</a></div>
+  <div class="pager"><a href="/notes/2026-12-15-mcp-install-footprint.html"><span class="dir">← 更新的一篇</span>月老安装包 22MB：96% 是第三方依赖</a><a href="/notes/2026-12-10-exit-code-judgment.html" style="text-align:right"><span class="dir">更早的一篇 →</span>退出码被管道吞掉：8 种判法的实测</a></div>
 </main>
 <footer>
   <div class="ft">

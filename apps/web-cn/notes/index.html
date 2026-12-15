@@ -102,9 +102,16 @@ footer{border-top:1px solid var(--line);background:var(--paper-2);padding:34px 0
   <div class="kicker">INDEX / 全部笔记</div>
   <h1>技术笔记</h1>
   <p class="lede">这里记录 AI Agent 工程里实际踩到的问题：判断依据、实测数据、以及为什么最后选了某一种做法。每篇都尽量能复现。</p>
-  <div class="meta"><span>共 4 篇</span><span>持续更新</span></div>
+  <div class="meta"><span>共 5 篇</span><span>持续更新</span></div>
   <article>
     <ul class="arch">
+      <li>
+        <a href="/notes/2026-12-15-mcp-install-footprint.html">
+          <span class="d">2026.12.15</span>
+          <span class="t">月老安装包 22MB：96% 是第三方依赖</span>
+          <span class="s">实装 @hongxian/mcp@0.1.2，给 106 个包逐个称重：SDK 及依赖 14.26MB、密码学 7.11MB，自有四包仅 0.84MB；再用解析钩子看握手时真正加载的文件，并实测四种锁法哪种能起来。</span>
+        </a>
+      </li>
       <li>
         <a href="/notes/2026-12-14-mcp-cold-start-cost.html">
           <span class="d">2026.12.14</span>
