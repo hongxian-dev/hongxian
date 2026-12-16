@@ -102,9 +102,16 @@ footer{border-top:1px solid var(--line);background:var(--paper-2);padding:34px 0
   <div class="kicker">INDEX / 全部笔记</div>
   <h1>技术笔记</h1>
   <p class="lede">这里记录 AI Agent 工程里实际踩到的问题：判断依据、实测数据、以及为什么最后选了某一种做法。每篇都尽量能复现。</p>
-  <div class="meta"><span>共 5 篇</span><span>持续更新</span></div>
+  <div class="meta"><span>共 6 篇</span><span>持续更新</span></div>
   <article>
     <ul class="arch">
+      <li>
+        <a href="/notes/2026-12-16-version-drift-check.html">
+          <span class="d">2026.12.16</span>
+          <span class="t">版本号散落 9 个文件：4 种检查法实测</span>
+          <span class="s">版本号散在 9 个 JSON 文件共 26 处：五个包、根清单、包间依赖、锁文件与连接器。沙箱里跑一次 bump，脚本只改 12 处，留下 14 处漂移。用 7 个场景横评 4 种检查法，附零依赖对齐脚本。</span>
+        </a>
+      </li>
       <li>
         <a href="/notes/2026-12-15-mcp-install-footprint.html">
           <span class="d">2026.12.15</span>

@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>版本号散落 9 个文件：4 种检查法实测 · 红线技术笔记</title>
+<meta name="description" content="版本号散在 9 个 JSON 文件共 26 处：五个包、根清单、包间依赖、锁文件与连接器。沙箱里跑一次 bump，脚本只改 12 处，留下 14 处漂移。用 7 个场景横评 4 种检查法，附零依赖对齐脚本。">
+<meta name="theme-color" content="#C8102E">
+<link rel="canonical" href="https://hongxian.red/notes/2026-12-16-version-drift-check.html">
+<meta property="og:title" content="版本号散落 9 个文件：4 种检查法实测 · 红线技术笔记">
+<meta property="og:description" content="版本号散在 9 个 JSON 文件共 26 处：五个包、根清单、包间依赖、锁文件与连接器。沙箱里跑一次 bump，脚本只改 12 处，留下 14 处漂移。用 7 个场景横评 4 种检查法，附零依赖对齐脚本。">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://hongxian.red/notes/2026-12-16-version-drift-check.html">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 240'%3E%3Cpath d='M120 200C70 164 36 128 36 92C36 66 56 54 78 60C96 65 112 80 120 96C128 80 144 65 162 60C184 54 204 66 204 92C204 128 170 164 120 200Z' fill='none' stroke='%23C8102E' stroke-width='16' stroke-linejoin='round'/%3E%3Ccircle cx='120' cy='124' r='44' fill='%23C8102E'/%3E%3Ccircle cx='106' cy='120' r='9' fill='%23FDFBF7'/%3E%3Ccircle cx='134' cy='120' r='9' fill='%23FDFBF7'/%3E%3C/svg%3E">
+<style>
+:root{--red:#C8102E;--red-deep:#A60F26;--red-tint:#FBEAEC;--orange:#F08200;--ink:#1F2937;--ink-2:#374151;--muted:#6B7280;--faint:#9CA3AF;--paper:#FDFBF7;--paper-2:#F6F2EA;--line:#E7E1D6;
+--sans:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
+--mono:ui-monospace,Consolas,'Courier New',monospace;--serif:Georgia,'Times New Roman',serif}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.8;-webkit-font-smoothing:antialiased}
+::selection{background:var(--red);color:#fff}
+a{color:var(--red);text-decoration:none;border-bottom:1px solid rgba(200,16,46,.28)}
+a:hover{color:var(--red-deep);border-bottom-color:var(--red-deep)}
+:focus-visible{outline:2px solid var(--red);outline-offset:3px;border-radius:3px}
+.wrap{max-width:760px;margin:0 auto;padding:0 26px}
+header{border-bottom:1px solid var(--line);background:var(--paper)}
+.hd{max-width:760px;margin:0 auto;padding:18px 26px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.logo{display:flex;align-items:center;gap:9px;font-weight:800;letter-spacing:2px;font-size:16px;border:0;color:var(--ink)}
+.logo svg{width:26px;height:26px}
+.logo em{font-family:var(--serif);font-style:italic;font-weight:400;font-size:11px;color:var(--faint);letter-spacing:1px}
+.hd nav{margin-left:auto;display:flex;gap:20px;font-size:13.5px}
+.hd nav a{color:var(--ink-2);border:0;padding:2px 0}
+.hd nav a:hover{color:var(--red)}
+.hd nav a.on{color:var(--red)}
+main{padding:40px 0 10px}
+.kicker{font-family:var(--mono);font-size:12px;letter-spacing:2px;color:var(--red);text-transform:uppercase;margin-bottom:14px}
+h1{font-size:clamp(25px,4.2vw,34px);line-height:1.35;letter-spacing:-.4px;font-weight:800;margin-bottom:14px}
+.lede{font-size:16.5px;color:var(--ink-2);max-width:38em;margin-bottom:20px}
+.meta{display:flex;flex-wrap:wrap;gap:6px 16px;font-family:var(--mono);font-size:12px;color:var(--muted);padding-bottom:26px;border-bottom:1px solid var(--line)}
+.meta span::before{content:"·";margin-right:6px;color:var(--faint)}
+.meta span:first-child::before{content:none;margin:0}
+.tag{display:inline-block;font-family:var(--mono);font-size:11px;color:var(--red);border:1px solid rgba(200,16,46,.3);padding:1px 7px;border-radius:3px;margin-right:6px;letter-spacing:.5px}
+article{padding:30px 0 20px}
+article h2{font-size:21px;font-weight:800;letter-spacing:-.2px;margin:36px 0 14px;padding-top:6px}
+article h3{font-size:17px;font-weight:800;margin:26px 0 10px}
+article h4{font-size:15px;font-weight:700;margin:20px 0 8px;color:var(--ink-2)}
+article p{margin-bottom:16px;color:var(--ink-2)}
+article strong{color:var(--ink);font-weight:700}
+article ul,article ol{margin:0 0 16px;padding-left:1.4em;color:var(--ink-2)}
+article li{margin-bottom:8px}
+article li::marker{color:var(--red)}
+article code{font-family:var(--mono);font-size:13px;background:var(--paper-2);padding:1.5px 5px;border-radius:3px;color:var(--ink)}
+article pre{background:#fff;border:1px solid var(--line);border-left:3px solid var(--red);padding:14px 16px;overflow-x:auto;margin:16px 0;border-radius:0 4px 4px 0}
+article pre code{background:none;padding:0;font-size:12.5px;line-height:1.7;color:var(--ink-2)}
+article blockquote{border-left:2px solid var(--line);padding:2px 0 2px 18px;margin:18px 0;color:var(--muted);font-size:15px}
+article blockquote p:last-child{margin-bottom:0}
+article hr{border:0;border-top:1px solid var(--line);margin:30px 0}
+article img{max-width:100%;height:auto;margin:18px 0;border:1px solid var(--line);border-radius:4px}
+.tbl-wrap{overflow-x:auto;margin:18px 0}
+article table{width:100%;border-collapse:collapse;font-size:13.5px}
+article th{text-align:left;font-weight:700;font-size:12px;letter-spacing:.5px;color:var(--muted);padding:8px 10px;border-bottom:1.5px solid var(--line);white-space:nowrap}
+article td{padding:10px;border-bottom:1px solid var(--line);color:var(--ink-2);vertical-align:top}
+article td:first-child{color:var(--ink);font-weight:600;white-space:nowrap}
+.box{border:1px solid var(--line);border-left:3px solid var(--faint);padding:14px 16px;margin:20px 0;background:var(--paper-2);font-size:14px}
+.box b{display:block;font-size:12.5px;letter-spacing:1px;text-transform:uppercase;margin-bottom:6px;color:var(--muted)}
+.box p{font-size:14px;margin-bottom:10px}
+.box p:last-child{margin-bottom:0}
+.box-tip{border-left-color:var(--red)}
+.box-tip b{color:var(--red)}
+.box-warn{border-left-color:var(--orange);background:#FDF7ED}
+.box-warn b{color:#B25A00}
+.pager{display:flex;justify-content:space-between;gap:16px;border-top:1px solid var(--line);margin-top:36px;padding:22px 0 10px;font-size:14px}
+.pager a{border:0;max-width:48%}
+.pager .dir{display:block;font-family:var(--mono);font-size:11px;color:var(--faint);letter-spacing:1px}
+footer{border-top:1px solid var(--line);background:var(--paper-2);padding:34px 0 46px;margin-top:30px}
+.ft{max-width:760px;margin:0 auto;padding:0 26px;font-size:12.5px;color:var(--muted);line-height:2}
+.ft .row{display:flex;flex-wrap:wrap;gap:6px 20px;margin-bottom:10px}
+.ft a{color:var(--muted);border-bottom-color:var(--line)}
+.ft a:hover{color:var(--red)}
+.ft .sep{height:1px;background:var(--line);margin:16px 0}
+.ft .fine{font-size:11.5px;color:var(--faint);line-height:1.9}
+.ft .fine b{color:var(--muted);font-weight:600}
+@media(max-width:620px){main{padding:28px 0 0}article{padding:22px 0}.hd nav{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="hd">
+    <a class="logo" href="/">
+      <svg viewBox="0 0 240 240" aria-hidden="true"><path d="M120 200C70 164 36 128 36 92C36 66 56 54 78 60C96 65 112 80 120 96C128 80 144 65 162 60C184 54 204 66 204 92C204 128 170 164 120 200Z" fill="none" stroke="#C8102E" stroke-width="16" stroke-linejoin="round"/><circle cx="120" cy="124" r="44" fill="#C8102E"/><circle cx="106" cy="120" r="8.5" fill="#FDFBF7"/><circle cx="134" cy="120" r="8.5" fill="#FDFBF7"/></svg>
+      红线 <em>HONGXIAN</em>
+    </a>
+    <nav>
+      <a href="/" class="">项目</a>
+      <a href="/notes/" class="on">笔记</a>
+      <a href="https://github.com/hongxian-dev/hongxian">GitHub</a>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <div class="kicker">技术笔记 / 2026-12-16</div>
+  <h1>版本号散落 9 个文件：4 种检查法实测</h1>
+  <p class="lede">版本号散在 9 个 JSON 文件共 26 处：五个包、根清单、包间依赖、锁文件与连接器。沙箱里跑一次 bump，脚本只改 12 处，留下 14 处漂移。用 7 个场景横评 4 种检查法，附零依赖对齐脚本。</p>
+  <div class="meta">
+    <span>2026.12.16</span>
+    <span>约 2565 字</span>
+    <span>6 分钟</span>
+    <span class="tag">版本管理</span><span class="tag">monorepo</span><span class="tag">发布流程</span><span class="tag">实测</span>
+  </div>
+  <article>
+<p>前五篇分别量过 npm 发布判据、匹配卡签发开销、退出码判定、MCP 启动耗时和安装体积。这一篇换到发版日才会疼的地方：版本号本身。月老的版本号不是一处，而是同时写在五个包、根清单、包间依赖、锁文件、连接器市场素材里；任何一处没跟上，用户就会撞上「市场写 0.1.3、实际跑 0.1.2」这类错位。这次不写观点，直接在仓库副本里造 6 种单点漂移和 1 个全量同步基线，用 4 种现成检查法逐个跑，看谁真能抓到。</p>
+<h2>先说结论</h2>
+<p>在 0.1.2 仓库上以 0.1.3 为发布目标，7 个场景的判定结果如下（通过＝放行，报错＝拦截）：</p>
+<div class="tbl-wrap"><table><thead><tr><th>场景</th><th>A README 命令</th><th>B grep 旧号</th><th>C 对齐脚本</th><th>D tag 校验</th></tr></thead><tbody><tr><td>S0 全量同步 0.1.3（基线）</td><td>通过</td><td>报错</td><td>通过</td><td>通过</td></tr><tr><td>S1 meta 改 0.1.3，mcp.json 漏了</td><td>通过</td><td>报错</td><td>报错</td><td>通过</td></tr><tr><td>S2 mcp.json 改 0.1.3，meta 漏了</td><td>通过</td><td>报错</td><td>报错</td><td>通过</td></tr><tr><td>S3 忘了更新 package-lock</td><td>通过</td><td>报错</td><td>报错</td><td>通过</td></tr><tr><td>S4 只把 mcp 包改成 0.1.3</td><td>通过</td><td>报错</td><td>报错</td><td>报错</td></tr><tr><td>S5 包间依赖写成 ^0.1.3</td><td>通过</td><td>报错</td><td>报错</td><td>通过</td></tr><tr><td>S6 文档里仍是旧号</td><td>通过</td><td>报错</td><td>通过</td><td>通过</td></tr></tbody></table></div>
+<p>A 在 7 个场景里全部放行，因为它只检查两个 JSON 文件能否解析、字符串在不在，从不比较两边是否相等；B 连已全量同步的基线都报警（已发布笔记里仍有 8 个文件写着 0.1.2），7 个场景结果完全一样，等于零区分度；D 只抓到 1 个（S4）；C 抓到了全部 5 个机器可读锚点的漂移，基线通过，只有文档旧号按设计放行。</p>
+<h2>版本号到底散在哪</h2>
+<p>在干净仓库里跑新写的对齐脚本，输出只有一行：</p>
+<pre><code>$ node scripts/check-version.mjs
+✓ 版本一致：0.1.2（26 处锚点全部对齐）</code></pre>
+<p>26 处锚点分布在 9 个 JSON 文件，按位置分六类：</p>
+<ul><li>五个包的 <code>package.json</code> 版本：schema、crypto、core、mcp、server，共 5 处；</li><li>根 <code>package.json</code> 版本：1 处；</li><li>包间依赖的精确版本：core 依赖 crypto 与 schema，mcp 依赖 core、crypto、schema，server 依赖 schema，共 6 处；</li><li><code>package-lock.json</code>：根版本 1 处、5 个 workspace 条目、6 条包间依赖，共 12 处；</li><li><code>connector/connector-meta.json</code> 的 <code>version</code>：1 处；</li><li><code>connector/mcp.json</code> 的 <code>args</code> 里锁定的 <code>@hongxian/mcp@0.1.2</code>：1 处。</li></ul>
+<p>这些位置不是随便挑的：包间依赖故意写成精确版本（不带 <code>^</code>），因为发布顺序有先后，带范围会让先装的包解析到不存在的版本；连接器那两处则决定市场展示的版本和用户机器上实际拉起的版本。麻烦在于仓库自带的升级脚本只管前两类加第三条。</p>
+<p>有人会问锁文件为什么也算锚点：它不给人看，但 <code>bump-version</code> 脚本末尾打印的下一步第一条就是 <code>npm install --package-lock-only</code>，说明作者知道改完包版本后 lock 会落后；只是这一步要人手动跑，忘了就留下 12 处旧值。连接器两处连提示都没有，因为升级脚本维护的清单里根本没有 connector 目录。</p>
+<h2>现场实测：bump 一次，还剩 14 处旧号</h2>
+<p>环境：Windows 10.0.26300，Node v24.14.0，npm 11.9.0，仓库 HEAD <code>3c5d5b2</code>，2026-12-16 当天串行执行。每个场景都从同一份干净的仓库副本开始（排除 <code>node_modules</code>、<code>.git</code> 与技术文档目录），各自复制到独立目录后再执行变异动作，然后依次运行 4 个探测函数；探测函数只返回 0 或 1，0 表示判定一致，1 表示发现不一致，7 个场景共用同一套函数，不掺人工判断。场景里的升级操作跑的是真实的升级脚本：</p>
+<pre><code>$ node scripts/bump-version.mjs patch
+0.1.2 → 0.1.3
+
+✓ @hongxian/schema
+    version 0.1.2 → 0.1.3
+✓ @hongxian/crypto
+    version 0.1.2 → 0.1.3
+✓ @hongxian/core
+    version 0.1.2 → 0.1.3
+    dependencies.@hongxian/crypto 0.1.2 → 0.1.3
+    dependencies.@hongxian/schema 0.1.2 → 0.1.3
+……
+✓ root package.json
+    version 0.1.2 → 0.1.3</code></pre>
+<p>（上面省略了 mcp 与 server 两段的中间行；脚本实际改写了 5 个包、根清单和 6 条包间依赖，共 12 处锚点。）</p>
+<p>紧接着跑对齐脚本，它报出 14 处漂移：</p>
+<pre><code>$ node scripts/check-version.mjs
+✗ 版本漂移 14 处（基准 0.1.3）：
+  - package-lock.json: lock=0.1.2 root=0.1.2 != 0.1.3
+  - lock packages/schema: 0.1.2 != 0.1.3
+  - lock packages/core deps.@hongxian/schema: &quot;0.1.2&quot; != &quot;0.1.3&quot;
+  - connector/connector-meta.json: 0.1.2 != 0.1.3
+  - connector/mcp.json: @hongxian/mcp@0.1.2 != @0.1.3
+exit=1</code></pre>
+<p>（中间省略的 9 行是锁文件里其余 workspace 条目与依赖，同样停在 0.1.2。）锁文件 12 处、连接器 2 处。此时全仓库搜旧号 <code>0\.1\.2</code> 命中 14 个文件：3 个是没跟上的 JSON（锁文件、两份连接器清单），其余 11 个是 README、spec、连接器说明、三篇已发布笔记的源稿与构建产物、首页与归档页。这里的 14 个文件与 14 处漂移只是数字碰巧相同，口径并不一样：前者按文件计，后者按锚点计，光 <code>package-lock.json</code> 一个文件里就占了 12 处。</p>
+<p>更值得警惕的是「看起来全绿」。同一时刻在副本里验证（演练输出的末行原文较长，按逗号折成两行）：</p>
+<pre><code>$ node packages/mcp/dist/index.js --version
+0.1.3
+$ node scripts/publish-all.mjs --dry-run
+演练通过（未上传）：@hongxian/schema@0.1.3, @hongxian/crypto@0.1.3,
+@hongxian/core@0.1.3, @hongxian/mcp@0.1.3
+exit=0</code></pre>
+<p>命令行报 0.1.3（运行时读 <code>package.json</code>），发布演练四个包全绿，可连接器的两份清单还停在 0.1.2。如果只改了 <code>connector-meta.json</code> 而漏了 <code>mcp.json</code>（场景 S1），市场页面展示 0.1.3，<code>npx</code> 拉起的却是 0.1.2——这正是连接器说明里写过的 0.1.1 踩坑复发。</p>
+<p>锁文件倒是有一条现成修法：在副本里执行 <code>npm install --package-lock-only</code>，<code>package-lock.json</code> 改了 13 行，漂移数从 14 降到 2，剩下的全是连接器。</p>
+<p>这次也没有改动 <code>bump-version.mjs</code> 让它自动去改连接器两份清单。理由是那两处属于要随连接器市场提审一起变的发布素材，由闸门脚本报错、人确认后再改，比升级脚本悄悄代改更稳；真要自动化，也应单独写连接器升级步骤，而不是塞进包版本脚本里。</p>
+<h2>逐个实测四种检查法</h2>
+<h3>A：connector/README.md 里的验证命令</h3>
+<p>原样照抄那四条命令，在 S1（meta 已是 0.1.3、mcp.json 仍是 0.1.2）上跑：</p>
+<pre><code>$ grep -o 'mcp@[0-9.]*' connector/mcp.json
+mcp@0.1.2
+$ grep -o '&quot;version&quot;: &quot;[0-9.]*&quot;' connector/connector-meta.json
+&quot;version&quot;: &quot;0.1.3&quot;
+exit=0</code></pre>
+<p>两条命令都找到匹配，退出码 0。它证明的只是「两个 JSON 能解析、目标字段存在」，却把 0.1.2 和 0.1.3 并排放着也算通过。四个条件用 <code>&amp;&amp;</code> 串联，没有任何一处比较两边的值，所以 7 个场景 7 次放行。</p>
+<p>这两条 grep 原本是给人肉眼对照用的：两行版本号打印出来，人看一眼就知道是否一致；但放进 <code>&amp;&amp;</code> 链当自动检查，退出码只反映「找没找到」，永远发现不了不一致。</p>
+<h3>B：bump 之后全局 grep 旧版本号</h3>
+<p>思路是「旧号不见了就干净」。问题在文档：哪怕把 9 个 JSON 文件全改到 0.1.3，仓库里仍有 8 个文件含 <code>0\.1\.2</code>——首页列表、归档页、三篇已发布技术笔记的构建产物与源稿。它们在讲历史，改掉反而失真。于是基线 S0 也报警，S1 到 S6 同样报警，7 个场景输出一模一样，没法当闸门。</p>
+<h3>C：对齐脚本 check-version.mjs</h3>
+<p>六个检查段对应上面六类锚点，基准取 <code>packages/schema</code> 的版本，全部读 JSON 比较，不猜字符串。7 个场景里，基线通过；S1 到 S5 全部报错并指出具体文件和期望值；S6 通过——它不扫文档，这是刻意划的边界，因为历史文档里的旧版本号不能被机器统一改写。把图 2 的矩阵按行读更直观：A 一行七个「通过」，B 一行一个「误报」加六个「报错」，两行在七列里毫无变化；D 只在 S4 那一格变红；只有 C 的判定随场景变化——基线与文档场景放行，S1 至 S5 全红。完整脚本如下，零依赖，放进 <code>scripts/check-version.mjs</code> 即可：</p>
+<pre><code class="language-js">#!/usr/bin/env node
+/**
+ * 版本一致性检查：版本号散落在 9 个 JSON 文件，任何一处漂移都有人踩坑。
+ * 零依赖，仓库根目录运行：node scripts/check-version.mjs [--json]
+ */
+import { readFileSync } from 'node:fs';
+import { PACKAGES, NOT_YET } from './packages.mjs';
+
+const json = process.argv.includes('--json');
+const all = [...PACKAGES, ...NOT_YET];
+const names = new Set(all.map((p) =&gt; p.name));
+const readJson = (p) =&gt; JSON.parse(readFileSync(p, 'utf8'));
+const bad = [];
+const ok = [];
+const fail = (at, msg) =&gt; bad.push(`${at}: ${msg}`);
+const pass = (at) =&gt; ok.push(at);
+const diff = (got, exp) =&gt; `${got} != ${exp}`;
+
+// 1) 五个包必须同版本，以 packages/schema 为基准
+const pkgs = all.map(({ name, dir }) =&gt; ({
+  name, dir, pkg: readJson(`${dir}/package.json`),
+}));
+const exp = pkgs[0].pkg.version;
+for (const { name, pkg } of pkgs) {
+  if (pkg.version !== exp) fail(name, diff(pkg.version, exp));
+  else pass(name);
+}
+
+// 2) 根 package.json 跟随
+const rootPkg = readJson('package.json');
+if (rootPkg.version !== exp) {
+  fail('根 package.json', diff(rootPkg.version, exp));
+}
+else pass('根 package.json');
+
+// 3) 包间依赖必须是精确的 exp（带 ^ / ~ 也算漂移）
+const FIELDS = ['dependencies', 'devDependencies', 'peerDependencies'];
+for (const { name, pkg } of pkgs) {
+  for (const field of FIELDS) {
+    for (const [dep, ver] of Object.entries(pkg[field] ?? {})) {
+      if (!names.has(dep)) continue;
+      if (ver !== exp) {
+        fail(`${name} ${dep}`, diff(`&quot;${ver}&quot;`, `&quot;${exp}&quot;`));
+      }
+      else pass(`${name} ${dep}`);
+    }
+  }
+}
+
+// 4) lockfile：根版本 + 5 个 workspace 条目 + 包间依赖
+const lock = readJson('package-lock.json');
+const lkRoot = lock.packages['']?.version;
+if (lock.version !== exp || lkRoot !== exp) {
+  const at = 'package-lock.json';
+  fail(at, `lock=${lock.version} root=${lkRoot} != ${exp}`);
+} else pass('package-lock.json');
+for (const { dir } of all) {
+  const e = lock.packages[dir];
+  if (!e) { fail(`lock ${dir}`, '缺少条目'); continue; }
+  if (e.version !== exp) fail(`lock ${dir}`, diff(e.version, exp));
+  else pass(`lock ${dir}`);
+  for (const [dep, ver] of Object.entries(e.dependencies ?? {})) {
+    if (!names.has(dep)) continue;
+    const at = `lock ${dir} deps.${dep}`;
+    if (ver !== exp) fail(at, diff(`&quot;${ver}&quot;`, `&quot;${exp}&quot;`));
+    else pass(at);
+  }
+}
+
+// 5) 连接器市场展示版本
+const meta = readJson('connector/connector-meta.json');
+if (meta.version !== exp) {
+  fail('connector/connector-meta.json', diff(meta.version, exp));
+}
+else pass('connector/connector-meta.json');
+
+// 6) 连接器启动参数里锁定的包版本
+const mcp = readJson('connector/mcp.json');
+const servers = Object.values(mcp.mcpServers ?? {});
+const args = servers.flatMap((s) =&gt; s.args ?? []);
+const pinned = args
+  .map((a) =&gt; /^@hongxian\/mcp@(.+)$/.exec(a)?.[1])
+  .filter(Boolean);
+if (pinned.length !== 1) {
+  fail('connector/mcp.json', `args 里没有唯一的 @hongxian/mcp@&lt;版本&gt;`);
+} else if (pinned[0] !== exp) {
+  const at = 'connector/mcp.json';
+  fail(at, diff(`@hongxian/mcp@${pinned[0]}`, `@${exp}`));
+} else pass('connector/mcp.json');
+
+if (json) {
+  const out = { expected: exp, ok: ok.length, bad };
+  console.log(JSON.stringify(out, null, 2));
+} else if (bad.length === 0) {
+  console.log(`✓ 版本一致：${exp}（${ok.length} 处锚点全部对齐）`);
+} else {
+  console.error(`✗ 版本漂移 ${bad.length} 处（基准 ${exp}）：`);
+  for (const b of bad) console.error(`  - ${b}`);
+}
+process.exit(bad.length ? 1 : 0);</code></pre>
+<h3>D：release.yml 的 tag 校验</h3>
+<p>工作流里那一步只拿 tag 去掉 <code>v</code> 后与 <code>packages/schema/package.json</code> 的版本比较。S4 里 schema 仍是 0.1.2、tag 目标是 0.1.3，它报错；可 S1、S2、S3、S5 里 schema 都是 0.1.3，tag 校验顺利通过，锁文件和连接器的漂移被完整放过。6 个漂移场景只抓到 1 个。</p>
+<h2>接入与边界</h2>
+<p>仓库根 <code>package.json</code> 已加一条 <code>&quot;check:version&quot;: &quot;node scripts/check-version.mjs&quot;</code>，跑 <code>npm run check:version</code> 与直接执行脚本结果一致；<code>--json</code> 输出 <code>expected</code>、<code>ok</code>、<code>bad</code> 三个字段，退出码保持 0 或 1，方便接 CI 或提审前检查。</p>
+<p>升级脚本自己在末尾打印了 7 步收尾：先 <code>npm install --package-lock-only</code>，再 <code>npm run build &amp;&amp; npm run verify</code>、<code>npm run pack:check</code>、<code>npm run release:dry</code>，然后提交、打 tag 推送，由 tag 触发发布工作流。它提到了 lockfile，却没提 connector 目录；把 <code>npm run check:version</code> 插在刷新 lock 之后、打包之前，就能在 <code>release:dry</code> 之前把漏掉的两处拦下来。另外要注意退出码：第三篇实测过管道会把失败退出码换成末尾命令的 0，所以别写成 <code>npm run check:version | tail</code>，直接看退出码或让 CI 取 <code>$?</code>。</p>
+<p>三条边界先说清，免得误用：</p>
+<ol><li>新加发布包时必须同时改 <code>scripts/packages.mjs</code>，脚本的清单来自 <code>PACKAGES</code> 与 <code>NOT_YET</code>，清单外的目录不检查。</li><li>文档不在扫描范围。README、spec、连接器说明里的版本说明要人工决定是否更新；已发布笔记保持原样。</li><li>它只做静态一致性，不验证 npm 上是否真的存在对应版本，也不替代 <code>pack:check</code> 与 <code>verify</code>。</li></ol>
+<p>还有一个没测的点如实说明：这次没有验证锁文件落后时 <code>npm ci</code> 会不会直接报错，只验证了 <code>npm install --package-lock-only</code> 能把漂移从 14 处降到 2 处。读者若要把它当硬闸，建议让 CI 同时跑 <code>npm ci</code> 与本脚本，二者各自负责一类问题。</p>
+<p>这次最意外的发现不是脚本本身，而是两个「看起来没问题」的信号：<code>--version</code> 和 <code>publish-all --dry-run</code> 在连接器与锁文件还停在旧版本时都能给出绿色结果。版本号一致性必须单独当一道闸来查，不能指望发布链路顺手兜住。</p>
+<svg viewBox="0 0 680 300" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;margin:20px 0;border:1px solid #E7E1D6;border-radius:4px;background:#fff">
+  <text x="24" y="30" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="14" font-weight="700" fill="#1F2937">图 1　26 处版本锚点里，bump 脚本只覆盖 12 处</text>
+  <text x="24" y="50" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" fill="#6B7280">基准 0.1.2 → 0.1.3 的沙箱实测；bump 之后仍有 14 处锚点停在旧值</text>
+  <rect x="24" y="68" width="200" height="112" rx="4" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="38" y="90" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12.5" font-weight="700" fill="#1F2937">包清单 · 12 处</text>
+  <text x="38" y="110" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">5 个包 version</text>
+  <text x="38" y="128" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">根 package.json version</text>
+  <text x="38" y="146" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">6 条包间精确依赖</text>
+  <text x="38" y="168" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" font-weight="700" fill="#A60F26">✓ bump 全部改写</text>
+  <rect x="240" y="68" width="200" height="112" rx="4" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="254" y="90" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12.5" font-weight="700" fill="#1F2937">锁文件 · 12 处</text>
+  <text x="254" y="110" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">根 version 1 处</text>
+  <text x="254" y="128" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">5 个 workspace 条目</text>
+  <text x="254" y="146" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">6 条包间依赖</text>
+  <text x="254" y="168" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" font-weight="700" fill="#F08200">✗ bump 不改，需刷新 lock</text>
+  <rect x="456" y="68" width="200" height="112" rx="4" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="470" y="90" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12.5" font-weight="700" fill="#1F2937">连接器 · 2 处</text>
+  <text x="470" y="110" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">connector-meta version</text>
+  <text x="470" y="128" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">mcp.json 启动参数</text>
+  <text x="470" y="146" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">@hongxian/mcp@版本</text>
+  <text x="470" y="168" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" font-weight="700" fill="#F08200">✗ bump 不改，需手改</text>
+  <text x="24" y="206" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11.5" fill="#6B7280">bump 执行后的 26 处锚点分布：</text>
+  <rect x="24" y="216" width="302" height="28" rx="3" fill="#1F2937"/>
+  <text x="38" y="234" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11.5" font-weight="700" fill="#FDFBF7">已对齐 12 处 · 0.1.3</text>
+  <rect x="330" y="216" width="326" height="28" rx="3" fill="#C8102E"/>
+  <text x="344" y="234" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11.5" font-weight="700" fill="#FDFBF7">漂移 14 处 · 仍停在 0.1.2（锁 12 + 连接器 2）</text>
+  <text x="24" y="274" font-family="ui-monospace,Consolas,monospace" font-size="10.5" fill="#6B7280">node scripts/check-version.mjs → ✗ 版本漂移 14 处，exit 1</text>
+</svg>
+<svg viewBox="0 0 680 326" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;margin:20px 0;border:1px solid #E7E1D6;border-radius:4px;background:#fff">
+  <text x="24" y="30" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="14" font-weight="700" fill="#1F2937">图 2　4 种检查法 × 7 个场景的判定结果</text>
+  <text x="24" y="50" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" fill="#6B7280">通过＝放行，报错＝拦截；S1 至 S6 均为单点漂移，只有 S0 是已全量同步的基线</text>
+  <text x="200" y="76" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" font-weight="700" fill="#6B7280">S0</text>
+  <text x="264" y="76" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" font-weight="700" fill="#6B7280">S1</text>
+  <text x="328" y="76" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" font-weight="700" fill="#6B7280">S2</text>
+  <text x="392" y="76" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" font-weight="700" fill="#6B7280">S3</text>
+  <text x="456" y="76" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" font-weight="700" fill="#6B7280">S4</text>
+  <text x="520" y="76" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" font-weight="700" fill="#6B7280">S5</text>
+  <text x="584" y="76" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" font-weight="700" fill="#6B7280">S6</text>
+  <text x="24" y="108" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" fill="#1F2937">A　README 验证命令</text>
+  <rect x="168" y="88" width="64" height="28" rx="3" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="200" y="106" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">通过</text>
+  <rect x="232" y="88" width="64" height="28" rx="3" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="264" y="106" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">通过</text>
+  <rect x="296" y="88" width="64" height="28" rx="3" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="328" y="106" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">通过</text>
+  <rect x="360" y="88" width="64" height="28" rx="3" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="392" y="106" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">通过</text>
+  <rect x="424" y="88" width="64" height="28" rx="3" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="456" y="106" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">通过</text>
+  <rect x="488" y="88" width="64" height="28" rx="3" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="520" y="106" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">通过</text>
+  <rect x="552" y="88" width="64" height="28" rx="3" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="584" y="106" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">通过</text>
+  <text x="24" y="144" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" fill="#1F2937">B　全局 grep 旧号</text>
+  <rect x="168" y="124" width="64" height="28" rx="3" fill="#F08200"/>
+  <text x="200" y="142" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" font-weight="700" fill="#FDFBF7">误报</text>
+  <rect x="232" y="124" width="64" height="28" rx="3" fill="#C8102E"/>
+  <text x="264" y="142" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" font-weight="700" fill="#FDFBF7">报错</text>
+  <rect x="296" y="124" width="64" height="28" rx="3" fill="#C8102E"/>
+  <text x="328" y="142" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" font-weight="700" fill="#FDFBF7">报错</text>
+  <rect x="360" y="124" width="64" height="28" rx="3" fill="#C8102E"/>
+  <text x="392" y="142" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" font-weight="700" fill="#FDFBF7">报错</text>
+  <rect x="424" y="124" width="64" height="28" rx="3" fill="#C8102E"/>
+  <text x="456" y="142" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" font-weight="700" fill="#FDFBF7">报错</text>
+  <rect x="488" y="124" width="64" height="28" rx="3" fill="#C8102E"/>
+  <text x="520" y="142" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" font-weight="700" fill="#FDFBF7">报错</text>
+  <rect x="552" y="124" width="64" height="28" rx="3" fill="#C8102E"/>
+  <text x="584" y="142" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" font-weight="700" fill="#FDFBF7">报错</text>
+  <text x="24" y="180" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" fill="#1F2937">C　check-version.mjs</text>
+  <rect x="168" y="160" width="64" height="28" rx="3" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="200" y="178" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">通过</text>
+  <rect x="232" y="160" width="64" height="28" rx="3" fill="#C8102E"/>
+  <text x="264" y="178" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" font-weight="700" fill="#FDFBF7">报错</text>
+  <rect x="296" y="160" width="64" height="28" rx="3" fill="#C8102E"/>
+  <text x="328" y="178" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" font-weight="700" fill="#FDFBF7">报错</text>
+  <rect x="360" y="160" width="64" height="28" rx="3" fill="#C8102E"/>
+  <text x="392" y="178" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" font-weight="700" fill="#FDFBF7">报错</text>
+  <rect x="424" y="160" width="64" height="28" rx="3" fill="#C8102E"/>
+  <text x="456" y="178" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" font-weight="700" fill="#FDFBF7">报错</text>
+  <rect x="488" y="160" width="64" height="28" rx="3" fill="#C8102E"/>
+  <text x="520" y="178" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" font-weight="700" fill="#FDFBF7">报错</text>
+  <rect x="552" y="160" width="64" height="28" rx="3" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="584" y="178" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">通过</text>
+  <text x="24" y="216" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" fill="#1F2937">D　tag 比 schema</text>
+  <rect x="168" y="196" width="64" height="28" rx="3" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="200" y="214" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">通过</text>
+  <rect x="232" y="196" width="64" height="28" rx="3" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="264" y="214" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">通过</text>
+  <rect x="296" y="196" width="64" height="28" rx="3" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="328" y="214" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">通过</text>
+  <rect x="360" y="196" width="64" height="28" rx="3" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="392" y="214" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">通过</text>
+  <rect x="424" y="196" width="64" height="28" rx="3" fill="#C8102E"/>
+  <text x="456" y="214" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" font-weight="700" fill="#FDFBF7">报错</text>
+  <rect x="488" y="196" width="64" height="28" rx="3" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="520" y="214" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">通过</text>
+  <rect x="552" y="196" width="64" height="28" rx="3" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="584" y="214" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">通过</text>
+  <rect x="24" y="242" width="10" height="10" rx="2" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="40" y="251" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="10.5" fill="#6B7280">通过</text>
+  <rect x="90" y="242" width="10" height="10" rx="2" fill="#C8102E"/>
+  <text x="106" y="251" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="10.5" fill="#6B7280">报错</text>
+  <rect x="156" y="242" width="10" height="10" rx="2" fill="#F08200"/>
+  <text x="172" y="251" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="10.5" fill="#6B7280">误报（基线不该报警）</text>
+  <text x="24" y="276" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="10.5" fill="#6B7280">S0 基线（全量同步 0.1.3）　S1 只改 connector-meta　S2 只改 mcp.json　S3 忘更新 lockfile</text>
+  <text x="24" y="296" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="10.5" fill="#6B7280">S4 只把 mcp 包改成 0.1.3　S5 包间依赖写成 ^0.1.3　S6 文档仍是旧号</text>
+</svg>
+<svg viewBox="0 0 680 300" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;margin:20px 0;border:1px solid #E7E1D6;border-radius:4px;background:#fff">
+  <text x="24" y="30" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="14" font-weight="700" fill="#1F2937">图 3　check-version.mjs 的 6 道判定与 26 处锚点</text>
+  <text x="24" y="50" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" fill="#6B7280">任一道不一致即 exit 1，输出具体文件与期望值；文档不在检查范围</text>
+  <rect x="24" y="68" width="200" height="86" rx="4" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="38" y="90" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" font-weight="700" fill="#C8102E">① 五个包同版本 · 5 处</text>
+  <text x="38" y="109" font-family="ui-monospace,Consolas,monospace" font-size="10" fill="#6B7280">schema / crypto / core /</text>
+  <text x="38" y="124" font-family="ui-monospace,Consolas,monospace" font-size="10" fill="#6B7280">mcp / server</text>
+  <text x="38" y="142" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="10.5" fill="#1F2937">基准取 packages/schema</text>
+  <rect x="240" y="68" width="200" height="86" rx="4" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="254" y="90" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" font-weight="700" fill="#C8102E">② 根 package.json · 1 处</text>
+  <text x="254" y="109" font-family="ui-monospace,Consolas,monospace" font-size="10" fill="#6B7280">rootPkg.version</text>
+  <text x="254" y="142" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="10.5" fill="#1F2937">必须跟随包版本</text>
+  <rect x="456" y="68" width="200" height="86" rx="4" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="470" y="90" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" font-weight="700" fill="#C8102E">③ 包间精确依赖 · 6 处</text>
+  <text x="470" y="109" font-family="ui-monospace,Consolas,monospace" font-size="10" fill="#6B7280">core 2 · mcp 3 · server 1</text>
+  <text x="470" y="142" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="10.5" fill="#1F2937">带 ^ 或 ~ 也算漂移</text>
+  <rect x="24" y="166" width="200" height="86" rx="4" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="38" y="188" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" font-weight="700" fill="#C8102E">④ 锁文件 · 12 处</text>
+  <text x="38" y="207" font-family="ui-monospace,Consolas,monospace" font-size="10" fill="#6B7280">root 1 + entries 5</text>
+  <text x="38" y="222" font-family="ui-monospace,Consolas,monospace" font-size="10" fill="#6B7280">+ deps 6 = 12</text>
+  <text x="38" y="240" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="10.5" fill="#1F2937">与 package.json 对齐</text>
+  <rect x="240" y="166" width="200" height="86" rx="4" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="254" y="188" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" font-weight="700" fill="#C8102E">⑤ 连接器市场 · 1 处</text>
+  <text x="254" y="207" font-family="ui-monospace,Consolas,monospace" font-size="10" fill="#6B7280">connector-meta.json</text>
+  <text x="254" y="240" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="10.5" fill="#1F2937">市场展示的 version</text>
+  <rect x="456" y="166" width="200" height="86" rx="4" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="470" y="188" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" font-weight="700" fill="#C8102E">⑥ 连接器启动参数 · 1 处</text>
+  <text x="470" y="207" font-family="ui-monospace,Consolas,monospace" font-size="10" fill="#6B7280">@hongxian/mcp@版本</text>
+  <text x="470" y="240" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="10.5" fill="#1F2937">实际拉起的包版本</text>
+  <text x="340" y="280" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="10.5" fill="#6B7280">npm run check:version → ✓ exit 0 ／ ✗ 漂移清单 exit 1</text>
+</svg>
+  </article>
+  <div class="pager"><span></span><a href="/notes/2026-12-15-mcp-install-footprint.html" style="text-align:right"><span class="dir">更早的一篇 →</span>月老安装包 22MB：96% 是第三方依赖</a></div>
+</main>
+<footer>
+  <div class="ft">
+    <div class="row">
+      <a href="/">项目说明</a>
+      <a href="/notes/">全部笔记</a>
+      <a href="https://github.com/hongxian-dev/hongxian">GitHub</a>
+      <a href="mailto:hello@hongxian.dev">hello@hongxian.dev</a>
+    </div>
+    <div class="sep"></div>
+    <div class="fine">
+      <b>备案信息</b>　<a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener">沪ICP备2026058718号</a><br>
+      本站为个人技术笔记站点，非经营性，不提供交互式服务，不收集访客个人信息。<br>
+      页面零外部请求：无统计脚本、无第三方字体、无 Cookie。　代码 MIT 许可，协议规范 CC-BY-SA 4.0
+    </div>
+  </div>
+</footer>
+</body>
+</html>

@@ -26,6 +26,7 @@
     "verify": "npm run build && npm test && npm run e2e && npm run e2e:server && npm run smoke && npm run verify:web",
     "pack:check": "node scripts/pack-check.mjs",
     "bump": "node scripts/bump-version.mjs",
+    "check:version": "node scripts/check-version.mjs",
     "release:dry": "node scripts/publish-all.mjs --dry-run",
     "release": "node scripts/publish-all.mjs",
     "prd": "node docs/build-prd-html.mjs",
