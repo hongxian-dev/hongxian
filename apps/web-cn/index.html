@@ -262,10 +262,17 @@ npx -y @hongxian/mcp --print-config list       # 全部可用目标</pre>
 <!-- NOTES:START -->
     <div class="notes">
       <div class="notes-hd">
-        <h2>技术笔记<span class="cnt">6 篇</span></h2>
+        <h2>技术笔记<span class="cnt">7 篇</span></h2>
         <a class="more" href="/notes/">全部 →</a>
       </div>
       <ul class="nlist">
+      <li>
+        <a href="/notes/2026-12-18-envelope-validation-compare.html">
+          <span class="nd">2026.12.18</span>
+          <span class="nt">消息信封校验：4 种写法实测横评</span>
+          <span class="ns">消息信封进服务端前要过结构校验、验签与指纹绑定三道关。用 16 个用例和交错计时横评 4 种写法：只解析、手写浅守卫、zod、完整链路，附可抄走的校验入口和未知字段被静默剥离的实测发现。</span>
+        </a>
+      </li>
       <li>
         <a href="/notes/2026-12-16-version-drift-check.html">
           <span class="nd">2026.12.16</span>
@@ -292,13 +299,6 @@ npx -y @hongxian/mcp --print-config list       # 全部可用目标</pre>
           <span class="nd">2026.12.10</span>
           <span class="nt">退出码被管道吞掉：8 种判法的实测</span>
           <span class="ns">同一条会失败的命令，8 种写法各判 100 次，4 种一次都没抓到，屏幕上却还印着「构建失败」。文中有仓库里真实复现的 7 条命令与输出、管道单次成本，以及可抄走的 judge.sh，只用退出码判定。</span>
-        </a>
-      </li>
-      <li>
-        <a href="/notes/2026-12-09-match-card-crypto-cost.html">
-          <span class="nd">2026.12.09</span>
-          <span class="nt">签发一张卡 0.67 毫秒，验一张 1.2 毫秒</span>
-          <span class="ns">把匹配卡的签发与验签拆成可单独计时的小段，在同一台机上各跑数百到两千次，得到签名、验签、AES-GCM、HKDF、Argon2id 各自的真实开销，并记录一次基准把「拒绝路径」当成正例的翻车过程。文末附可直接运行的脚本。</span>
         </a>
       </li>
       </ul>

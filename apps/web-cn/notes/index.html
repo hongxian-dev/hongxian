@@ -102,9 +102,16 @@ footer{border-top:1px solid var(--line);background:var(--paper-2);padding:34px 0
   <div class="kicker">INDEX / 全部笔记</div>
   <h1>技术笔记</h1>
   <p class="lede">这里记录 AI Agent 工程里实际踩到的问题：判断依据、实测数据、以及为什么最后选了某一种做法。每篇都尽量能复现。</p>
-  <div class="meta"><span>共 6 篇</span><span>持续更新</span></div>
+  <div class="meta"><span>共 7 篇</span><span>持续更新</span></div>
   <article>
     <ul class="arch">
+      <li>
+        <a href="/notes/2026-12-18-envelope-validation-compare.html">
+          <span class="d">2026.12.18</span>
+          <span class="t">消息信封校验：4 种写法实测横评</span>
+          <span class="s">消息信封进服务端前要过结构校验、验签与指纹绑定三道关。用 16 个用例和交错计时横评 4 种写法：只解析、手写浅守卫、zod、完整链路，附可抄走的校验入口和未知字段被静默剥离的实测发现。</span>
+        </a>
+      </li>
       <li>
         <a href="/notes/2026-12-16-version-drift-check.html">
           <span class="d">2026.12.16</span>
