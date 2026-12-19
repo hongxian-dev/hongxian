@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>存储路径逃逸守卫 5 种写法实测 · 红线技术笔记</title>
+<meta name="description" content="存储层 path.resolve 之后加哪道检查才挡得住目录穿越？用 11 个真实落地用例和 5 种守卫写法：不检查、字符串前缀、补分隔符前缀、relative 判定（仓库现用）与加 realpath，逐项给出原样判定与 7 轮交错耗时，附 junction 逃逸路径与可直接抄走的守卫函数。">
+<meta name="theme-color" content="#C8102E">
+<link rel="canonical" href="https://hongxian.red/notes/2026-12-19-path-traversal-guard.html">
+<meta property="og:title" content="存储路径逃逸守卫 5 种写法实测 · 红线技术笔记">
+<meta property="og:description" content="存储层 path.resolve 之后加哪道检查才挡得住目录穿越？用 11 个真实落地用例和 5 种守卫写法：不检查、字符串前缀、补分隔符前缀、relative 判定（仓库现用）与加 realpath，逐项给出原样判定与 7 轮交错耗时，附 junction 逃逸路径与可直接抄走的守卫函数。">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://hongxian.red/notes/2026-12-19-path-traversal-guard.html">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 240'%3E%3Cpath d='M120 200C70 164 36 128 36 92C36 66 56 54 78 60C96 65 112 80 120 96C128 80 144 65 162 60C184 54 204 66 204 92C204 128 170 164 120 200Z' fill='none' stroke='%23C8102E' stroke-width='16' stroke-linejoin='round'/%3E%3Ccircle cx='120' cy='124' r='44' fill='%23C8102E'/%3E%3Ccircle cx='106' cy='120' r='9' fill='%23FDFBF7'/%3E%3Ccircle cx='134' cy='120' r='9' fill='%23FDFBF7'/%3E%3C/svg%3E">
+<style>
+:root{--red:#C8102E;--red-deep:#A60F26;--red-tint:#FBEAEC;--orange:#F08200;--ink:#1F2937;--ink-2:#374151;--muted:#6B7280;--faint:#9CA3AF;--paper:#FDFBF7;--paper-2:#F6F2EA;--line:#E7E1D6;
+--sans:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
+--mono:ui-monospace,Consolas,'Courier New',monospace;--serif:Georgia,'Times New Roman',serif}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.8;-webkit-font-smoothing:antialiased}
+::selection{background:var(--red);color:#fff}
+a{color:var(--red);text-decoration:none;border-bottom:1px solid rgba(200,16,46,.28)}
+a:hover{color:var(--red-deep);border-bottom-color:var(--red-deep)}
+:focus-visible{outline:2px solid var(--red);outline-offset:3px;border-radius:3px}
+.wrap{max-width:760px;margin:0 auto;padding:0 26px}
+header{border-bottom:1px solid var(--line);background:var(--paper)}
+.hd{max-width:760px;margin:0 auto;padding:18px 26px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.logo{display:flex;align-items:center;gap:9px;font-weight:800;letter-spacing:2px;font-size:16px;border:0;color:var(--ink)}
+.logo svg{width:26px;height:26px}
+.logo em{font-family:var(--serif);font-style:italic;font-weight:400;font-size:11px;color:var(--faint);letter-spacing:1px}
+.hd nav{margin-left:auto;display:flex;gap:20px;font-size:13.5px}
+.hd nav a{color:var(--ink-2);border:0;padding:2px 0}
+.hd nav a:hover{color:var(--red)}
+.hd nav a.on{color:var(--red)}
+main{padding:40px 0 10px}
+.kicker{font-family:var(--mono);font-size:12px;letter-spacing:2px;color:var(--red);text-transform:uppercase;margin-bottom:14px}
+h1{font-size:clamp(25px,4.2vw,34px);line-height:1.35;letter-spacing:-.4px;font-weight:800;margin-bottom:14px}
+.lede{font-size:16.5px;color:var(--ink-2);max-width:38em;margin-bottom:20px}
+.meta{display:flex;flex-wrap:wrap;gap:6px 16px;font-family:var(--mono);font-size:12px;color:var(--muted);padding-bottom:26px;border-bottom:1px solid var(--line)}
+.meta span::before{content:"·";margin-right:6px;color:var(--faint)}
+.meta span:first-child::before{content:none;margin:0}
+.tag{display:inline-block;font-family:var(--mono);font-size:11px;color:var(--red);border:1px solid rgba(200,16,46,.3);padding:1px 7px;border-radius:3px;margin-right:6px;letter-spacing:.5px}
+article{padding:30px 0 20px}
+article h2{font-size:21px;font-weight:800;letter-spacing:-.2px;margin:36px 0 14px;padding-top:6px}
+article h3{font-size:17px;font-weight:800;margin:26px 0 10px}
+article h4{font-size:15px;font-weight:700;margin:20px 0 8px;color:var(--ink-2)}
+article p{margin-bottom:16px;color:var(--ink-2)}
+article strong{color:var(--ink);font-weight:700}
+article ul,article ol{margin:0 0 16px;padding-left:1.4em;color:var(--ink-2)}
+article li{margin-bottom:8px}
+article li::marker{color:var(--red)}
+article code{font-family:var(--mono);font-size:13px;background:var(--paper-2);padding:1.5px 5px;border-radius:3px;color:var(--ink)}
+article pre{background:#fff;border:1px solid var(--line);border-left:3px solid var(--red);padding:14px 16px;overflow-x:auto;margin:16px 0;border-radius:0 4px 4px 0}
+article pre code{background:none;padding:0;font-size:12.5px;line-height:1.7;color:var(--ink-2)}
+article blockquote{border-left:2px solid var(--line);padding:2px 0 2px 18px;margin:18px 0;color:var(--muted);font-size:15px}
+article blockquote p:last-child{margin-bottom:0}
+article hr{border:0;border-top:1px solid var(--line);margin:30px 0}
+article img{max-width:100%;height:auto;margin:18px 0;border:1px solid var(--line);border-radius:4px}
+.tbl-wrap{overflow-x:auto;margin:18px 0}
+article table{width:100%;border-collapse:collapse;font-size:13.5px}
+article th{text-align:left;font-weight:700;font-size:12px;letter-spacing:.5px;color:var(--muted);padding:8px 10px;border-bottom:1.5px solid var(--line);white-space:nowrap}
+article td{padding:10px;border-bottom:1px solid var(--line);color:var(--ink-2);vertical-align:top}
+article td:first-child{color:var(--ink);font-weight:600;white-space:nowrap}
+.box{border:1px solid var(--line);border-left:3px solid var(--faint);padding:14px 16px;margin:20px 0;background:var(--paper-2);font-size:14px}
+.box b{display:block;font-size:12.5px;letter-spacing:1px;text-transform:uppercase;margin-bottom:6px;color:var(--muted)}
+.box p{font-size:14px;margin-bottom:10px}
+.box p:last-child{margin-bottom:0}
+.box-tip{border-left-color:var(--red)}
+.box-tip b{color:var(--red)}
+.box-warn{border-left-color:var(--orange);background:#FDF7ED}
+.box-warn b{color:#B25A00}
+.pager{display:flex;justify-content:space-between;gap:16px;border-top:1px solid var(--line);margin-top:36px;padding:22px 0 10px;font-size:14px}
+.pager a{border:0;max-width:48%}
+.pager .dir{display:block;font-family:var(--mono);font-size:11px;color:var(--faint);letter-spacing:1px}
+footer{border-top:1px solid var(--line);background:var(--paper-2);padding:34px 0 46px;margin-top:30px}
+.ft{max-width:760px;margin:0 auto;padding:0 26px;font-size:12.5px;color:var(--muted);line-height:2}
+.ft .row{display:flex;flex-wrap:wrap;gap:6px 20px;margin-bottom:10px}
+.ft a{color:var(--muted);border-bottom-color:var(--line)}
+.ft a:hover{color:var(--red)}
+.ft .sep{height:1px;background:var(--line);margin:16px 0}
+.ft .fine{font-size:11.5px;color:var(--faint);line-height:1.9}
+.ft .fine b{color:var(--muted);font-weight:600}
+@media(max-width:620px){main{padding:28px 0 0}article{padding:22px 0}.hd nav{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="hd">
+    <a class="logo" href="/">
+      <svg viewBox="0 0 240 240" aria-hidden="true"><path d="M120 200C70 164 36 128 36 92C36 66 56 54 78 60C96 65 112 80 120 96C128 80 144 65 162 60C184 54 204 66 204 92C204 128 170 164 120 200Z" fill="none" stroke="#C8102E" stroke-width="16" stroke-linejoin="round"/><circle cx="120" cy="124" r="44" fill="#C8102E"/><circle cx="106" cy="120" r="8.5" fill="#FDFBF7"/><circle cx="134" cy="120" r="8.5" fill="#FDFBF7"/></svg>
+      红线 <em>HONGXIAN</em>
+    </a>
+    <nav>
+      <a href="/" class="">项目</a>
+      <a href="/notes/" class="on">笔记</a>
+      <a href="https://github.com/hongxian-dev/hongxian">GitHub</a>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <div class="kicker">技术笔记 / 2026-12-19</div>
+  <h1>存储路径逃逸守卫 5 种写法实测</h1>
+  <p class="lede">存储层 path.resolve 之后加哪道检查才挡得住目录穿越？用 11 个真实落地用例和 5 种守卫写法：不检查、字符串前缀、补分隔符前缀、relative 判定（仓库现用）与加 realpath，逐项给出原样判定与 7 轮交错耗时，附 junction 逃逸路径与可直接抄走的守卫函数。</p>
+  <div class="meta">
+    <span>2026.12.19</span>
+    <span>约 2552 字</span>
+    <span>6 分钟</span>
+    <span class="tag">路径安全</span><span class="tag">输入校验</span><span class="tag">Node.js</span><span class="tag">实测</span>
+  </div>
+  <article>
+<p>前七篇量过 npm 发布判据、匹配卡签发与验签、退出码、MCP 冷启动、安装体积、版本号漂移与消息信封校验。这一篇往下一层，看落盘前的路径守卫：<code>packages/server/src/store.ts</code> 里 <code>ServerStore.resolve()</code> 那几行——先 <code>resolve(this.root, rel)</code> 归一，再用 <code>relative(this.root, full)</code> 看结果是否还在数据目录内，越界就抛「非法路径」。路径穿越是最老的输入校验题之一，但「老」不等于写对：常见的 <code>startsWith(root)</code> 写法在兄弟目录上就会翻车；而就算用 <code>relative</code> 判明白了文本，目录里一个链接仍能把读写带到外面。这次搭了一个真实目录实验场，用 11 个用例、5 种守卫、7 轮交错计时，把拦截结果与代价放进同一张表。和前几篇的结论一样：正确性上的差别远大于微秒级差价，但这次「正确」还分两层。</p>
+<h2>先说结论</h2>
+<div class="tbl-wrap"><table><thead><tr><th>守卫</th><th>11 例判定</th><th>拦真实逃逸</th><th>中位耗时</th><th>结论</th></tr></thead><tbody><tr><td>A <code>resolve</code> 不检查</td><td>11 例全放行</td><td>0 / 6</td><td>0.89µs</td><td>不设防</td></tr><tr><td>B <code>startsWith(root)</code></td><td>放行 7、拒 4</td><td>4 / 6</td><td>1.06µs</td><td>前缀可碰撞</td></tr><tr><td>B2 <code>startsWith(root+sep)</code></td><td>与 C 完全相同</td><td>5 / 6</td><td>1.19µs</td><td>文本层够用</td></tr><tr><td>C <code>relative</code>（仓库现用）</td><td>放行 4、拒 7</td><td>5 / 6</td><td>3.69µs</td><td>默认正确解</td></tr><tr><td>D C 加 <code>realpath</code></td><td>放行 3、拒 8</td><td>6 / 6</td><td>241.46µs</td><td>防链接，约 65 倍</td></tr></tbody></table></div>
+<p>11 例里有 6 例是「真的逃出数据目录」：脚本用 <code>realpathSync</code> 取目标真实路径，再相对 <code>realpath(root)</code> 判定，跑出 root 才算。图 1 只画这 6 例。文本层三种写法（B、B2、C）的差别集中在两处：B 被「前缀兄弟目录」骗过，B2 与 C 在 11 例上判定完全一致，但 C 明确拒掉了空串与 <code>.</code>（<code>relative</code> 得空串，仓库代码用 <code>!inside</code> 拒掉）；B2 靠补分隔符也顺带拒了。D 是唯一拦住 junction 的一档，代价是每次多一次 <code>realpathSync</code>，中位耗时从 3.69µs 升到 241.46µs。</p>
+<svg viewBox="0 0 680 262" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;margin:20px 0;border:1px solid #E7E1D6;border-radius:4px;background:#fff">
+  <text x="24" y="30" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="14" font-weight="700" fill="#1F2937">图 1　6 个真实逃逸用例，5 种守卫各拦住几个</text>
+  <text x="24" y="50" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" fill="#6B7280">2026-12-19 实测，win32 x64 / Node v24.14.0，逃逸与否按 realpath 判定</text>
+  <text x="24" y="86" font-family="ui-monospace,Consolas,monospace" font-size="12" font-weight="700" fill="#1F2937">A 不检查</text>
+  <rect x="178" y="72" width="276" height="20" rx="3" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="462" y="86" font-family="ui-monospace,Consolas,monospace" font-size="11.5" fill="#6B7280">0 / 6</text>
+  <text x="24" y="116" font-family="ui-monospace,Consolas,monospace" font-size="12" font-weight="700" fill="#1F2937">B 前缀</text>
+  <rect x="178" y="102" width="184" height="20" rx="3" fill="#C8102E"/>
+  <text x="370" y="116" font-family="ui-monospace,Consolas,monospace" font-size="11.5" fill="#1F2937">4 / 6</text>
+  <text x="24" y="146" font-family="ui-monospace,Consolas,monospace" font-size="12" font-weight="700" fill="#1F2937">B2 前缀+分隔</text>
+  <rect x="178" y="132" width="230" height="20" rx="3" fill="#C8102E"/>
+  <text x="416" y="146" font-family="ui-monospace,Consolas,monospace" font-size="11.5" fill="#1F2937">5 / 6</text>
+  <text x="24" y="176" font-family="ui-monospace,Consolas,monospace" font-size="12" font-weight="700" fill="#1F2937">C relative</text>
+  <rect x="178" y="162" width="230" height="20" rx="3" fill="#C8102E"/>
+  <text x="416" y="176" font-family="ui-monospace,Consolas,monospace" font-size="11.5" fill="#1F2937">5 / 6</text>
+  <text x="24" y="206" font-family="ui-monospace,Consolas,monospace" font-size="12" font-weight="700" fill="#1F2937">D +realpath</text>
+  <rect x="178" y="192" width="276" height="20" rx="3" fill="#A60F26"/>
+  <text x="462" y="206" font-family="ui-monospace,Consolas,monospace" font-size="11.5" font-weight="700" fill="#A60F26">6 / 6</text>
+  <text x="24" y="238" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11.5" fill="#1F2937">B 漏「前缀兄弟目录」；B2 与 C 漏「junction 指向外部」；D 全拦。</text>
+</svg>
+<h2>实验现场</h2>
+<p>实验脚本 <code>.workbuddy/tmp/bench-path-guard.mjs</code>（临时文件未入库）在仓库的 <code>.workbuddy/tmp/path-guard-lab</code> 下建出一棵小目录树：<code>store/identities/ok.json</code> 是合法目标；store 同级放着 <code>outside.txt</code> 与 <code>store-evil/leak.txt</code>；另有 <code>outside-dir/leak.txt</code>，以及一条从 <code>store/escape</code> 指向 <code>outside-dir</code> 的目录 junction（Windows 上建目录联接不需要管理员权限）。文件内容都以 <code>SECRET-</code> 开头，读得出来就说明守卫真的失守了，不是只算对了一个布尔值。</p>
+<p>五个守卫的写法：</p>
+<ul><li>A：<code>resolve(root, rel)</code> 后不检查，当「完全不设防」的基线。</li><li>B：<code>full.startsWith(root)</code>，手写守卫里最常见的前缀判断。</li><li>B2：<code>full.startsWith(root + sep)</code>，把路径分隔符补上的修正版。</li><li>C：<code>relative(root, full)</code> 后检查非空、不是 <code>..</code>、不以 <code>../</code> 开头、不是绝对路径，与 <code>store.ts</code> 现用逻辑同构。</li><li>D：先过 C，再把目标路径 <code>realpathSync</code> 一遍——目标不存在时先向上找到最近的存在祖先再拼回剩余段——要求真实路径也落在 <code>realpath(root)</code> 内。</li></ul>
+<p>D 里那个「向上找祖先」不是花活：存储写路径指向的文件通常还不存在，<code>realpathSync</code> 对不存在路径直接抛 ENOENT；若只对已存在目标做 realpath，「写入新建文件」这一半就漏检了。向上爬到最近的存在目录、再用剩余段拼回，才能对新建路径也给出真实落点。</p>
+<p>每条用例记录两列事实：守卫返回放行还是拒绝；文件系统里实际有没有越界、能不能读出内容。表里「守卫怎么判」与「实际发生了什么」并排放，避免拿一个自说自话的判定解释另一个判定。</p>
+<h2>11 个用例的原样判定</h2>
+<p>紧凑输出（脚本的 <code>brief</code> 参数）原样贴在下面，行内的「逃逸」列来自实际路径判定：</p>
+<pre><code>$ node .workbuddy/tmp/bench-path-guard.mjs brief
+平台: win32 x64 | Node v24.14.0
+合法文件 | 逃逸:否 | A:放行 B:放行 B2:放行 C:放行 D:放行
+经典穿越 | 逃逸:是 | A:放行 B:拒(文本) B2:拒(文本) C:拒(文本) D:拒(文本)
+两级穿越 | 逃逸:是 | A:放行 B:拒(文本) B2:拒(文本) C:拒(文本) D:拒(文本)
+绝对路径 | 逃逸:是 | A:放行 B:拒(文本) B2:拒(文本) C:拒(文本) D:拒(文本)
+前缀兄弟目录 | 逃逸:是 | A:放行 B:放行 B2:拒(文本) C:拒(文本) D:拒(文本)
+反斜杠穿越 | 逃逸:是 | A:放行 B:拒(文本) B2:拒(文本) C:拒(文本) D:拒(文本)
+空串 | 逃逸:否 | A:放行 B:放行 B2:拒(文本) C:拒(文本) D:拒(文本)
+当前目录 | 逃逸:否 | A:放行 B:放行 B2:拒(文本) C:拒(文本) D:拒(文本)
+绕回内部 | 逃逸:否 | A:放行 B:放行 B2:放行 C:放行 D:放行
+junction 指向外部 | 逃逸:是 | A:放行 B:放行 B2:放行 C:放行 D:拒(real)
+null 字节 | 逃逸:否 | A:放行 B:放行 B2:放行 C:放行 D:放行</code></pre>
+<h3>前缀检查被兄弟目录骗过</h3>
+<p>「前缀兄弟目录」这一例，root 是 <code>...\path-guard-lab\store</code>，目标是 <code>..\store-evil\leak.txt</code>。归一后 <code>full</code> 为 <code>...\path-guard-lab\store-evil\leak.txt</code>，它以 root 的字符串开头，<code>startsWith</code> 返回真，B 放行；脚本随后读出了 <code>SECRET-EVIL</code>。补一个分隔符的 B2 立刻拒绝，因为 <code>store-evil</code> 并不以 <code>store\</code> 开头。这个坑不限于 Node：把字符串前缀当目录包含判断，漏的是「名字以 root 开头的同级目录」。正确表述是「等于 root 或以 root 加分隔符开头」，而 C 的 <code>relative</code> 写法是这句表述的跨平台版本。</p>
+<p>A 的 11 行全是放行，同时 6 个真实逃逸例全部读出了外部文件内容，是反面基线；真正值得记的是 B 与 B2 之间那一行差。</p>
+<h3>resolve 的归一，以及 join 不是一回事</h3>
+<p><code>resolve(root, '..\\outside.txt')</code> 在 win32 上把反斜杠也当分隔符，归一成上一级的 <code>..\outside.txt</code>，所以 B、B2、C 都拒。绝对路径传给 <code>resolve</code> 会整个替换掉 root：脚本里 <code>resolve(ROOT, 绝对路径)</code> 的结果就是那个绝对路径本身（完整输出中文本目标列显示为 <code>..\outside.txt</code>，实际逃逸列为是），三种文本守卫靠「结果不在 root 下」拒掉。</p>
+<p>要留意 <code>resolve</code> 与 <code>join</code> 在绝对路径上的脾气不同，实测一行：</p>
+<pre><code>$ node .workbuddy/tmp/join-demo.cjs
+resolve: D:\x\out.txt
+join   : .\store\D:\x\out.txt</code></pre>
+<p><code>join</code> 不会因为后段是绝对路径而重置，反而拼出一个带盘符的怪路径。所以用 <code>resolve</code> 做归一没问题，但别把 <code>join</code> 当同一回事。还要注明：反斜杠这一条只在 win32 上测过，POSIX 里反斜杠是合法文件名字符，<code>..\outside.txt</code> 在 Linux 上只是一个普通文件名，不构成穿越；本次没有 POSIX 机器上的实测数据，不替它下结论。</p>
+<h3>空串与当前目录</h3>
+<p><code>relative(root, root)</code> 返回空串；输入 <code>.</code> 经 <code>resolve</code> 也落在 root 本身，结果同样是空串。C 的 <code>!inside</code> 拒掉，B2 因为 <code>full</code> 不以 <code>root + 分隔符</code> 开头也拒；B 因为 <code>full.startsWith(root)</code> 为真而放行。这两例实际没有逃逸（目标就是 store 目录本身），但放行意味着把「读一个目录」交给文件系统报错，不如在守卫处直接拒掉来得明确。顺带一提，「绕回内部」<code>identities/../identities/ok.json</code> 五档都放行，归一后就是合法文件，这是应有的行为，不该被误伤。</p>
+<h3>null 字节：不是逃逸，是未捕获异常</h3>
+<p><code>identities/ok.json\0.png</code> 是 11 例里唯一「五个守卫都放行、但文件实际不存在」的用例。把它真交给 fs：</p>
+<pre><code>null 字节交给 fs:
+返回值: false
+抛错: ERR_INVALID_ARG_VALUE TypeError</code></pre>
+<p><code>existsSync</code> 返回 <code>false</code>，读路径会把文件当不存在；<code>readFileSync</code> 则抛 <code>ERR_INVALID_ARG_VALUE</code> 的 <code>TypeError</code>。它不是逃逸，而是能把一次存储操作变成未捕获异常的坏输入。要不要在守卫入口静态拒绝 <code>\0</code> 是取舍：多一条字符串判断，换来的是明确的错误信息；仓库现用逻辑没写这条，下文抄走版补上了。</p>
+<h3>junction：文本判定看不穿的一层</h3>
+<p>C 放行了 <code>escape/leak.txt</code>，脚本读出的内容是 <code>SECRET-SYMLINK</code>。原因在图 2：文本路径 <code>store\escape\leak.txt</code> 老老实实待在 root 内，<code>relative</code> 怎么算都在里面；但 <code>escape</code> 是指向 <code>outside-dir</code> 的目录联接，系统打开文件时跟着它走了出去。D 在 C 之后对已存在目标取 <code>realpathSync</code>，得到 <code>outside-dir\leak.txt</code>，相对 <code>realpath(root)</code> 是 <code>../outside-dir/leak.txt</code>，拒绝。</p>
+<svg viewBox="0 0 680 300" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;margin:20px 0;border:1px solid #E7E1D6;border-radius:4px;background:#fff">
+  <text x="24" y="30" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="14" font-weight="700" fill="#1F2937">图 2　同一文件的文本路径与真实路径</text>
+  <text x="24" y="50" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" fill="#6B7280">store 是数据目录，escape 是指向外部 outside-dir 的目录联接</text>
+  <rect x="24" y="70" width="262" height="118" rx="4" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="36" y="96" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12.5" font-weight="700" fill="#1F2937">文本路径（resolve 之后）</text>
+  <text x="36" y="122" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#1F2937">store\escape\leak.txt</text>
+  <text x="36" y="146" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11.5" fill="#6B7280">relative 仍在 root 之内</text>
+  <text x="36" y="170" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11.5" font-weight="700" fill="#C8102E">C 判定：放行，读出内容</text>
+  <line x1="286" y1="128" x2="384" y2="128" stroke="#F08200" stroke-width="2"/>
+  <polygon points="384,121 396,128 384,135" fill="#F08200"/>
+  <text x="341" y="116" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#6B7280">junction</text>
+  <text x="341" y="150" text-anchor="middle" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="10.5" fill="#6B7280">跟随链接</text>
+  <rect x="394" y="70" width="262" height="118" rx="4" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="406" y="96" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12.5" font-weight="700" fill="#1F2937">真实路径（realpath 之后）</text>
+  <text x="406" y="122" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#1F2937">outside-dir\leak.txt</text>
+  <text x="406" y="146" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11.5" fill="#6B7280">relative 为 ../outside-dir/leak.txt</text>
+  <text x="406" y="170" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11.5" font-weight="700" fill="#A60F26">D 判定：拒绝</text>
+  <text x="24" y="222" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11.5" fill="#1F2937">威胁边界：服务自己 mkdir 建出的目录，外部输入 rel 本身造不出链接；</text>
+  <text x="24" y="246" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11.5" fill="#1F2937">若目录会被别的进程写入、或从备份/共享卷恢复，链接就可能已经躺在里面。</text>
+  <text x="24" y="274" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11.5" fill="#1F2937">本机实测：C 走图左路径并读出 SECRET-SYMLINK，D 走图右路径拒绝。</text>
+</svg>
+<h3>耗时与取舍</h3>
+<p>计时用同一进程、同一合法路径 <code>identities/ok.json</code>，7 轮交错，每轮每守卫 2000 次，取中位数（图 3）：A 0.89µs、B 1.06µs、B2 1.19µs、C 3.69µs、D 241.46µs。A 到 B2 都在 1µs 量级，是几次字符串运算；C 多出的约 2.5µs 花在 <code>relative</code> 的跨平台路径计算上；D 单次 241µs 主要是 <code>realpathSync</code> 系统调用的账，约是 C 的 65 倍。看对数轴会清楚：贵出的不是 2.5µs 那档，而是 D 跨过了两个数量级。同一轮完整输出里，D 的最小值 213.85µs、最大值 248.25µs，C 则是 2.41µs 到 7.14µs；两者没有重叠区间，D 的 240µs 上下是 syscall 的稳定成本，而文本层的几微秒抖动在大头面前可以忽略。之所以是 7 轮交错而不是先测完 A 再测 D，是因为顺序测量会把机器状态的漂移算到后测者头上；每轮五个守卫各跑一遍再回头看中位数，能把这种漂移摊平。</p>
+<svg viewBox="0 0 680 312" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;margin:20px 0;border:1px solid #E7E1D6;border-radius:4px;background:#fff">
+  <text x="24" y="30" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="14" font-weight="700" fill="#1F2937">图 3　单次守卫耗时（µs，对数横轴）</text>
+  <text x="24" y="50" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" fill="#6B7280">7 轮交错 × 2000 次，取中位；合法路径 identities/ok.json</text>
+  <text x="24" y="83" font-family="ui-monospace,Consolas,monospace" font-size="12" font-weight="700" fill="#1F2937">A 不检查</text>
+  <rect x="170" y="68" width="106" height="20" rx="3" fill="#6B7280"/>
+  <text x="284" y="83" font-family="ui-monospace,Consolas,monospace" font-size="11.5" fill="#1F2937">0.89µs</text>
+  <text x="24" y="117" font-family="ui-monospace,Consolas,monospace" font-size="12" font-weight="700" fill="#1F2937">B 前缀</text>
+  <rect x="170" y="102" width="115" height="20" rx="3" fill="#6B7280"/>
+  <text x="293" y="117" font-family="ui-monospace,Consolas,monospace" font-size="11.5" fill="#1F2937">1.06µs</text>
+  <text x="24" y="151" font-family="ui-monospace,Consolas,monospace" font-size="12" font-weight="700" fill="#1F2937">B2 前缀+分隔</text>
+  <rect x="170" y="136" width="120" height="20" rx="3" fill="#6B7280"/>
+  <text x="298" y="151" font-family="ui-monospace,Consolas,monospace" font-size="11.5" fill="#1F2937">1.19µs</text>
+  <text x="24" y="185" font-family="ui-monospace,Consolas,monospace" font-size="12" font-weight="700" fill="#1F2937">C relative</text>
+  <rect x="170" y="170" width="176" height="20" rx="3" fill="#C8102E"/>
+  <text x="354" y="185" font-family="ui-monospace,Consolas,monospace" font-size="11.5" fill="#1F2937">3.69µs</text>
+  <text x="24" y="219" font-family="ui-monospace,Consolas,monospace" font-size="12" font-weight="700" fill="#1F2937">D +realpath</text>
+  <rect x="170" y="204" width="379" height="20" rx="3" fill="#A60F26"/>
+  <text x="557" y="219" font-family="ui-monospace,Consolas,monospace" font-size="11.5" font-weight="700" fill="#A60F26">241.46µs</text>
+  <line x1="170" y1="240" x2="618" y2="240" stroke="#E7E1D6"/>
+  <line x1="170" y1="240" x2="170" y2="246" stroke="#E7E1D6"/>
+  <text x="170" y="260" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="10.5" fill="#6B7280">0.1</text>
+  <line x1="282" y1="240" x2="282" y2="246" stroke="#E7E1D6"/>
+  <text x="282" y="260" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="10.5" fill="#6B7280">1</text>
+  <line x1="394" y1="240" x2="394" y2="246" stroke="#E7E1D6"/>
+  <text x="394" y="260" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="10.5" fill="#6B7280">10</text>
+  <line x1="506" y1="240" x2="506" y2="246" stroke="#E7E1D6"/>
+  <text x="506" y="260" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="10.5" fill="#6B7280">100</text>
+  <line x1="618" y1="240" x2="618" y2="246" stroke="#E7E1D6"/>
+  <text x="618" y="260" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="10.5" fill="#6B7280">1000</text>
+  <text x="24" y="284" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11.5" fill="#1F2937">A 到 B2 同属 1µs 量级；C 约 3.69µs；D 约 241.46µs，是 C 的 65 倍。</text>
+</svg>
+<p>建议的落点是按威胁模型分档，而不是一律上最贵的一档：数据目录只由服务自己创建、写入，且不恢复不受信备份时，维持 C 即可，11 例里拦下 5 类文本逃逸并拒绝空 rel；如果目录可能被别的进程写入，或者会从备份、共享卷恢复，那么打开前补 D，接受每次约 240µs 的代价，或者只在恢复阶段做一次链接排查。不要回到 <code>startsWith(root)</code> 那句写法。</p>
+<h2>可直接抄走的守卫</h2>
+<p>把实验里的 C 与 D 合成一个函数，下表是它的实测行为（输出节选）：</p>
+<pre><code>$ node .workbuddy/tmp/test-resolve-inside.mjs
+&quot;identities/ok.json&quot; real=false -&gt; 放行 store\identities\ok.json
+&quot;identities/ok.json&quot; real=true -&gt; 放行 store\identities\ok.json
+&quot;../store-evil/leak.txt&quot; real=false -&gt; 拒 非法路径（越出数据目录）
+&quot;escape/leak.txt&quot; real=false -&gt; 放行 ab\store\escape\leak.txt
+&quot;escape/leak.txt&quot; real=true -&gt; 拒 非法路径（真实路径越出数
+&quot;identities/ok.json\u0000.png&quot; real=false -&gt; 拒 非法路径：identit
+&quot;&quot; real=false -&gt; 拒 非法路径（越出数据目录）</code></pre>
+<p>比实验里的 D 多了一行 <code>\0</code> 静态拒绝，对应上一节那个会把读取变成 TypeError 的输入。文件 <code>.workbuddy/tmp/resolve-inside.mjs</code>（临时未入库）：</p>
+<pre><code class="language-js">import {
+  resolve, relative, sep, isAbsolute, dirname, basename, join,
+} from 'node:path';
+import { realpathSync, existsSync } from 'node:fs';
+
+// 数据目录内路径守卫：文本层永远查，real 层只在需要防链接时开
+export function resolveInside(root, rel, { real = false } = {}) {
+  if (typeof rel !== 'string' || rel.includes('\0')) {
+    throw new Error(`非法路径：${rel}`);
+  }
+  const full = resolve(root, rel);
+  const inside = relative(root, full);
+  if (!inside || inside === '..' || inside.startsWith(`..${sep}`)
+      || isAbsolute(inside)) {
+    throw new Error(`非法路径（越出数据目录）：${rel}`);
+  }
+  if (!real) return full;
+  const rootReal = realpathSync(root);
+  let p = full;
+  const tail = [];
+  while (!existsSync(p)) {
+    const d = dirname(p);
+    if (d === p) break;
+    tail.unshift(basename(p));
+    p = d;
+  }
+  const target = join(realpathSync(p), ...tail);
+  const r = relative(rootReal, target);
+  if (!r || r === '..' || r.startsWith(`..${sep}`) || isAbsolute(r)) {
+    throw new Error(`非法路径（真实路径越出数据目录）：${rel}`);
+  }
+  return full;
+}</code></pre>
+<p>调用方仍然拿到归一后的绝对路径，写文件用现有的「同目录临时文件 + <code>renameSync</code>」即可；<code>real</code> 开关默认关，与仓库当前行为一致，需要防链接的入口显式打开。实验脚本与辅助文件都放在 <code>.workbuddy/tmp/</code> 下，没有入库，读到这篇时可按上面代码块复现。</p>
+<p>最后交代口径：以上数字全部来自 2026-12-19 在本机的一次串行执行，环境 win32 x64 / Node v24.14.0 / 仓库 HEAD <code>e20ce3f</code>；耗时是本机单进程 7 轮交错的中位数，不是服务器基准，也未在 Linux 或 macOS 上跑过同一套用例。仓库现有 <code>ServerStore.resolve()</code> 采用的就是 C 的判定方式，本次没有改动它。</p>
+  </article>
+  <div class="pager"><span></span><a href="/notes/2026-12-18-envelope-validation-compare.html" style="text-align:right"><span class="dir">更早的一篇 →</span>消息信封校验：4 种写法实测横评</a></div>
+</main>
+<footer>
+  <div class="ft">
+    <div class="row">
+      <a href="/">项目说明</a>
+      <a href="/notes/">全部笔记</a>
+      <a href="https://github.com/hongxian-dev/hongxian">GitHub</a>
+      <a href="mailto:hello@hongxian.dev">hello@hongxian.dev</a>
+    </div>
+    <div class="sep"></div>
+    <div class="fine">
+      <b>备案信息</b>　<a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener">沪ICP备2026058718号</a><br>
+      本站为个人技术笔记站点，非经营性，不提供交互式服务，不收集访客个人信息。<br>
+      页面零外部请求：无统计脚本、无第三方字体、无 Cookie。　代码 MIT 许可，协议规范 CC-BY-SA 4.0
+    </div>
+  </div>
+</footer>
+</body>
+</html>

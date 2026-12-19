@@ -102,9 +102,16 @@ footer{border-top:1px solid var(--line);background:var(--paper-2);padding:34px 0
   <div class="kicker">INDEX / 全部笔记</div>
   <h1>技术笔记</h1>
   <p class="lede">这里记录 AI Agent 工程里实际踩到的问题：判断依据、实测数据、以及为什么最后选了某一种做法。每篇都尽量能复现。</p>
-  <div class="meta"><span>共 7 篇</span><span>持续更新</span></div>
+  <div class="meta"><span>共 8 篇</span><span>持续更新</span></div>
   <article>
     <ul class="arch">
+      <li>
+        <a href="/notes/2026-12-19-path-traversal-guard.html">
+          <span class="d">2026.12.19</span>
+          <span class="t">存储路径逃逸守卫 5 种写法实测</span>
+          <span class="s">存储层 path.resolve 之后加哪道检查才挡得住目录穿越？用 11 个真实落地用例和 5 种守卫写法：不检查、字符串前缀、补分隔符前缀、relative 判定（仓库现用）与加 realpath，逐项给出原样判定与 7 轮交错耗时，附 junction 逃逸路径与可直接抄走的守卫函数。</span>
+        </a>
+      </li>
       <li>
         <a href="/notes/2026-12-18-envelope-validation-compare.html">
           <span class="d">2026.12.18</span>

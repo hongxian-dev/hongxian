@@ -375,7 +375,7 @@ export function checkEnvelopeText(text) {
 <ol><li>只针对 <code>MsgEnvelope</code> 消息。卡片信封走 <code>validateEnvelope</code>（返回 ok / data / errors / warnings），签名对象不同，别混用。</li><li><code>meta.depth</code> 必须是对象 <code>{interview_rounds, completeness, model_tier}</code>，传字符串会被 zod 拒在验签之前，这是 <code>string_depth</code> 一例的结论。</li><li>计时是单机单进程微基准，绝对值随机器与 JIT 漂移；多次重复的区间已列出，可迁移的是「zod 约为验签的 1%、约为 JSON.parse 的 9 倍」这类比例，以及 10 个结构坏例的拦截差异。未测并发、HTTP 层排队与其他 zod 主版本；也没验证别的运行时上 zod 是否仍默认剥离未知键。</li></ol>
 <p>最后补一句口径：这次实测的 B 是「典型手写浅守卫」，只做了存在性与类型判断；如果把 UUIDv7 版本位、base64 往返、嵌套对象类型全部补齐，拦截率当然可以接近 zod，但那就是把 Schema 手抄一遍，后续每加一个字段都要同步维护。单从耗时账算，抄这一遍最多省 19µs，而单进程按 2.459ms 一封推算的串行上限约 407 封/秒（推算值，未做并发压测），瓶颈显然不在校验层。下一篇继续找能现场跑出数字的工程题。</p>
   </article>
-  <div class="pager"><span></span><a href="/notes/2026-12-16-version-drift-check.html" style="text-align:right"><span class="dir">更早的一篇 →</span>版本号散落 9 个文件：4 种检查法实测</a></div>
+  <div class="pager"><a href="/notes/2026-12-19-path-traversal-guard.html"><span class="dir">← 更新的一篇</span>存储路径逃逸守卫 5 种写法实测</a><a href="/notes/2026-12-16-version-drift-check.html" style="text-align:right"><span class="dir">更早的一篇 →</span>版本号散落 9 个文件：4 种检查法实测</a></div>
 </main>
 <footer>
   <div class="ft">
