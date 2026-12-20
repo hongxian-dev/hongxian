@@ -276,7 +276,7 @@ export function resolveInside(root, rel, { real = false } = {}) {
 <p>调用方仍然拿到归一后的绝对路径，写文件用现有的「同目录临时文件 + <code>renameSync</code>」即可；<code>real</code> 开关默认关，与仓库当前行为一致，需要防链接的入口显式打开。实验脚本与辅助文件都放在 <code>.workbuddy/tmp/</code> 下，没有入库，读到这篇时可按上面代码块复现。</p>
 <p>最后交代口径：以上数字全部来自 2026-12-19 在本机的一次串行执行，环境 win32 x64 / Node v24.14.0 / 仓库 HEAD <code>e20ce3f</code>；耗时是本机单进程 7 轮交错的中位数，不是服务器基准，也未在 Linux 或 macOS 上跑过同一套用例。仓库现有 <code>ServerStore.resolve()</code> 采用的就是 C 的判定方式，本次没有改动它。</p>
   </article>
-  <div class="pager"><span></span><a href="/notes/2026-12-18-envelope-validation-compare.html" style="text-align:right"><span class="dir">更早的一篇 →</span>消息信封校验：4 种写法实测横评</a></div>
+  <div class="pager"><a href="/notes/2026-12-20-atomic-write-lost-update.html"><span class="dir">← 更新的一篇</span>原子写只挡半截文件：4 种并发计数写法实测</a><a href="/notes/2026-12-18-envelope-validation-compare.html" style="text-align:right"><span class="dir">更早的一篇 →</span>消息信封校验：4 种写法实测横评</a></div>
 </main>
 <footer>
   <div class="ft">

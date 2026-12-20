@@ -262,10 +262,17 @@ npx -y @hongxian/mcp --print-config list       # 全部可用目标</pre>
 <!-- NOTES:START -->
     <div class="notes">
       <div class="notes-hd">
-        <h2>技术笔记<span class="cnt">8 篇</span></h2>
+        <h2>技术笔记<span class="cnt">9 篇</span></h2>
         <a class="more" href="/notes/">全部 →</a>
       </div>
       <ul class="nlist">
+      <li>
+        <a href="/notes/2026-12-20-atomic-write-lost-update.html">
+          <span class="nd">2026.12.20</span>
+          <span class="nt">原子写只挡半截文件：4 种并发计数写法实测</span>
+          <span class="ns">仓库两处存储都写着「原子写」，但它只保证读到完整文件，不保证并发下不丢更新。6 进程各 20 次自增、5 轮轮换 4 种写法，附带半截文件把计数清零的复现与可直接抄走的加锁、追加函数。</span>
+        </a>
+      </li>
       <li>
         <a href="/notes/2026-12-19-path-traversal-guard.html">
           <span class="nd">2026.12.19</span>
@@ -292,13 +299,6 @@ npx -y @hongxian/mcp --print-config list       # 全部可用目标</pre>
           <span class="nd">2026.12.15</span>
           <span class="nt">月老安装包 22MB：96% 是第三方依赖</span>
           <span class="ns">实装 @hongxian/mcp@0.1.2，给 106 个包逐个称重：SDK 及依赖 14.26MB、密码学 7.11MB，自有四包仅 0.84MB；再用解析钩子看握手时真正加载的文件，并实测四种锁法哪种能起来。</span>
-        </a>
-      </li>
-      <li>
-        <a href="/notes/2026-12-14-mcp-cold-start-cost.html">
-          <span class="nd">2026.12.14</span>
-          <span class="nt">MCP 冷启动：300 毫秒花在哪一层</span>
-          <span class="ns">三条安装路径交错实测各 10 轮，到 tools/list 的中位耗时分别是 361、384、1136 毫秒。再把 300 毫秒拆到包一级：MCP SDK 吃掉 160 毫秒，注册 21 个工具只花 6 毫秒。附一个顺序测会把 5 毫秒测成 30 毫秒的对照，以及可直接抄走的交错计时脚本。</span>
         </a>
       </li>
       </ul>

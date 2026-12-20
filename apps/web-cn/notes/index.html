@@ -102,9 +102,16 @@ footer{border-top:1px solid var(--line);background:var(--paper-2);padding:34px 0
   <div class="kicker">INDEX / 全部笔记</div>
   <h1>技术笔记</h1>
   <p class="lede">这里记录 AI Agent 工程里实际踩到的问题：判断依据、实测数据、以及为什么最后选了某一种做法。每篇都尽量能复现。</p>
-  <div class="meta"><span>共 8 篇</span><span>持续更新</span></div>
+  <div class="meta"><span>共 9 篇</span><span>持续更新</span></div>
   <article>
     <ul class="arch">
+      <li>
+        <a href="/notes/2026-12-20-atomic-write-lost-update.html">
+          <span class="d">2026.12.20</span>
+          <span class="t">原子写只挡半截文件：4 种并发计数写法实测</span>
+          <span class="s">仓库两处存储都写着「原子写」，但它只保证读到完整文件，不保证并发下不丢更新。6 进程各 20 次自增、5 轮轮换 4 种写法，附带半截文件把计数清零的复现与可直接抄走的加锁、追加函数。</span>
+        </a>
+      </li>
       <li>
         <a href="/notes/2026-12-19-path-traversal-guard.html">
           <span class="d">2026.12.19</span>
