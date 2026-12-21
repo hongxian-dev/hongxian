@@ -308,7 +308,7 @@ append: 终值 [120,120,120,120,120] / 期望 120，单轮耗时 [180,188,178,18
 <p>落点建议按数据类型分：只增的计数（限速、统计）改 JSONL 追加，最便宜也最难写错；需要保留结构、会被修改的对象（举报列表、阻断表、发布索引）用 <code>withLock</code> 包住整段读-改-写，并保留 <code>writeJsonAtomic</code> 的重试；仓库现在的单进程同步调用形态可以维持，但要清楚边界——一旦同一个数据目录出现第二个写者（多进程部署、滚动发布重叠、共享卷挂载），限速计数就开始少记，而半截文件在直接覆盖写之下会把计数清零。<code>bumpDeliveryCount</code> 与 <code>writeJson</code> 本次没有改动仓库代码，上面只是实验结论与可抄走实现。</p>
 <p>最后交代口径：以上数字全部出自 2026-12-20 本机一次串行执行，环境 win32 x64 / Node v24.14.0 / 仓库 HEAD <code>db5066c</code>，数据目录在 <code>%TEMP%\hx-atomic</code>；所有用例 6 进程并发，5 轮（另有一组独立 5 轮重复验证），单机结果不代表 Linux 或生产服务器，也未测多线程 worker_threads 场景。</p>
   </article>
-  <div class="pager"><span></span><a href="/notes/2026-12-19-path-traversal-guard.html" style="text-align:right"><span class="dir">更早的一篇 →</span>存储路径逃逸守卫 5 种写法实测</a></div>
+  <div class="pager"><a href="/notes/2026-12-21-mcp-tool-context-cost.html"><span class="dir">← 更新的一篇</span>月老工具清单占 5120 token 实测</a><a href="/notes/2026-12-19-path-traversal-guard.html" style="text-align:right"><span class="dir">更早的一篇 →</span>存储路径逃逸守卫 5 种写法实测</a></div>
 </main>
 <footer>
   <div class="ft">

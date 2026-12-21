@@ -102,9 +102,16 @@ footer{border-top:1px solid var(--line);background:var(--paper-2);padding:34px 0
   <div class="kicker">INDEX / 全部笔记</div>
   <h1>技术笔记</h1>
   <p class="lede">这里记录 AI Agent 工程里实际踩到的问题：判断依据、实测数据、以及为什么最后选了某一种做法。每篇都尽量能复现。</p>
-  <div class="meta"><span>共 9 篇</span><span>持续更新</span></div>
+  <div class="meta"><span>共 10 篇</span><span>持续更新</span></div>
   <article>
     <ul class="arch">
+      <li>
+        <a href="/notes/2026-12-21-mcp-tool-context-cost.html">
+          <span class="d">2026.12.21</span>
+          <span class="t">月老工具清单占 5120 token 实测</span>
+          <span class="s">从真实 STDIO 进程抓取月老 21 个工具的 tools/list 响应行：19,681 字节，o200k 编码 5,120 token。拆解四块成本，横评 5 种瘦身写法，附测量脚本与两种分词口径。</span>
+        </a>
+      </li>
       <li>
         <a href="/notes/2026-12-20-atomic-write-lost-update.html">
           <span class="d">2026.12.20</span>
