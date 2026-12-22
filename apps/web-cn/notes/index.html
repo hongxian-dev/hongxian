@@ -102,9 +102,16 @@ footer{border-top:1px solid var(--line);background:var(--paper-2);padding:34px 0
   <div class="kicker">INDEX / 全部笔记</div>
   <h1>技术笔记</h1>
   <p class="lede">这里记录 AI Agent 工程里实际踩到的问题：判断依据、实测数据、以及为什么最后选了某一种做法。每篇都尽量能复现。</p>
-  <div class="meta"><span>共 10 篇</span><span>持续更新</span></div>
+  <div class="meta"><span>共 11 篇</span><span>持续更新</span></div>
   <article>
     <ul class="arch">
+      <li>
+        <a href="/notes/2026-12-22-mutation-testing-four-layers.html">
+          <span class="d">2026.12.22</span>
+          <span class="t">改坏 24 处代码，四层测试各抓到几处</span>
+          <span class="s">向红线服务端与月老的 24 处关键判断逐行注入单点故障：单测拦 20 个、服务端 E2E 拦 2 个、MCP E2E 拦 3 个、宿主冒烟拦 2 个，2 个变体穿过全部四层。附变异脚本、逐项失败数与两处漏网的现场探针。</span>
+        </a>
+      </li>
       <li>
         <a href="/notes/2026-12-21-mcp-tool-context-cost.html">
           <span class="d">2026.12.21</span>

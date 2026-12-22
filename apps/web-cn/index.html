@@ -262,10 +262,17 @@ npx -y @hongxian/mcp --print-config list       # 全部可用目标</pre>
 <!-- NOTES:START -->
     <div class="notes">
       <div class="notes-hd">
-        <h2>技术笔记<span class="cnt">10 篇</span></h2>
+        <h2>技术笔记<span class="cnt">11 篇</span></h2>
         <a class="more" href="/notes/">全部 →</a>
       </div>
       <ul class="nlist">
+      <li>
+        <a href="/notes/2026-12-22-mutation-testing-four-layers.html">
+          <span class="nd">2026.12.22</span>
+          <span class="nt">改坏 24 处代码，四层测试各抓到几处</span>
+          <span class="ns">向红线服务端与月老的 24 处关键判断逐行注入单点故障：单测拦 20 个、服务端 E2E 拦 2 个、MCP E2E 拦 3 个、宿主冒烟拦 2 个，2 个变体穿过全部四层。附变异脚本、逐项失败数与两处漏网的现场探针。</span>
+        </a>
+      </li>
       <li>
         <a href="/notes/2026-12-21-mcp-tool-context-cost.html">
           <span class="nd">2026.12.21</span>
@@ -292,13 +299,6 @@ npx -y @hongxian/mcp --print-config list       # 全部可用目标</pre>
           <span class="nd">2026.12.18</span>
           <span class="nt">消息信封校验：4 种写法实测横评</span>
           <span class="ns">消息信封进服务端前要过结构校验、验签与指纹绑定三道关。用 16 个用例和交错计时横评 4 种写法：只解析、手写浅守卫、zod、完整链路，附可抄走的校验入口和未知字段被静默剥离的实测发现。</span>
-        </a>
-      </li>
-      <li>
-        <a href="/notes/2026-12-16-version-drift-check.html">
-          <span class="nd">2026.12.16</span>
-          <span class="nt">版本号散落 9 个文件：4 种检查法实测</span>
-          <span class="ns">版本号散在 9 个 JSON 文件共 26 处：五个包、根清单、包间依赖、锁文件与连接器。沙箱里跑一次 bump，脚本只改 12 处，留下 14 处漂移。用 7 个场景横评 4 种检查法，附零依赖对齐脚本。</span>
         </a>
       </li>
       </ul>

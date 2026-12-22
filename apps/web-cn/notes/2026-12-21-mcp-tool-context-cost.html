@@ -302,7 +302,7 @@ plaza_publish      1905B 484</code></pre>
 <p>给月老维护者的四条可执行结论：一，加第 22 个工具前先按当前均价 244 token 一个做预算，更贵的是描述和参数量，不是工具个数本身；二，先做 V1，删 21 份重复 <code>$schema</code> 省 6.5% token，schema 语义已验证不变，仓库尚未改；三，描述截断（V2）省 20.5% 但改掉 20 条说明、丢掉 1,698 字，必须逐条人工评审，不能按字数一刀切；四，每加一个工具或改一段描述就重跑脚本，别拿字节数估 token——本次字节占比和 token 占比就不完全一致。</p>
 <p>口径边界交代清楚：所有数字来自 2026-12-21 本机一次串行执行，win32 x64、Node v24.14.0、SDK 1.32.1、仓库 HEAD <code>f2ad442</code>，只量了服务端返回的原始 JSON-RPC 行；token 数出自 <code>gpt-tokenizer</code> 2.9.0 的两种参考编码，其他模型分词器、宿主是否缓存或重排清单、工具描述长短对宿主选工具准确率的影响，均未验证。仓库源码本次没有改动。</p>
   </article>
-  <div class="pager"><span></span><a href="/notes/2026-12-20-atomic-write-lost-update.html" style="text-align:right"><span class="dir">更早的一篇 →</span>原子写只挡半截文件：4 种并发计数写法实测</a></div>
+  <div class="pager"><a href="/notes/2026-12-22-mutation-testing-four-layers.html"><span class="dir">← 更新的一篇</span>改坏 24 处代码，四层测试各抓到几处</a><a href="/notes/2026-12-20-atomic-write-lost-update.html" style="text-align:right"><span class="dir">更早的一篇 →</span>原子写只挡半截文件：4 种并发计数写法实测</a></div>
 </main>
 <footer>
   <div class="ft">
