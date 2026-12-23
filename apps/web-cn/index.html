@@ -262,10 +262,17 @@ npx -y @hongxian/mcp --print-config list       # 全部可用目标</pre>
 <!-- NOTES:START -->
     <div class="notes">
       <div class="notes-hd">
-        <h2>技术笔记<span class="cnt">11 篇</span></h2>
+        <h2>技术笔记<span class="cnt">12 篇</span></h2>
         <a class="more" href="/notes/">全部 →</a>
       </div>
       <ul class="nlist">
+      <li>
+        <a href="/notes/2026-12-23-rate-limit-window-compare.html">
+          <span class="nd">2026.12.23</span>
+          <span class="nt">同一 IP 限 10 次，三种限速窗口实测</span>
+          <span class="ns">对真实的发码限速（同一 IP 每小时 10 次）打 6 组请求：整点边界、被拒重试、3 万次冲击、1 万个 IP 灌表，再横评固定窗口、滑动日志、令牌桶的放行数与开销，附验证过的令牌桶实现。</span>
+        </a>
+      </li>
       <li>
         <a href="/notes/2026-12-22-mutation-testing-four-layers.html">
           <span class="nd">2026.12.22</span>
@@ -292,13 +299,6 @@ npx -y @hongxian/mcp --print-config list       # 全部可用目标</pre>
           <span class="nd">2026.12.19</span>
           <span class="nt">存储路径逃逸守卫 5 种写法实测</span>
           <span class="ns">存储层 path.resolve 之后加哪道检查才挡得住目录穿越？用 11 个真实落地用例和 5 种守卫写法：不检查、字符串前缀、补分隔符前缀、relative 判定（仓库现用）与加 realpath，逐项给出原样判定与 7 轮交错耗时，附 junction 逃逸路径与可直接抄走的守卫函数。</span>
-        </a>
-      </li>
-      <li>
-        <a href="/notes/2026-12-18-envelope-validation-compare.html">
-          <span class="nd">2026.12.18</span>
-          <span class="nt">消息信封校验：4 种写法实测横评</span>
-          <span class="ns">消息信封进服务端前要过结构校验、验签与指纹绑定三道关。用 16 个用例和交错计时横评 4 种写法：只解析、手写浅守卫、zod、完整链路，附可抄走的校验入口和未知字段被静默剥离的实测发现。</span>
         </a>
       </li>
       </ul>

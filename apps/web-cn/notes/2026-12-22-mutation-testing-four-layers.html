@@ -313,7 +313,7 @@ smoke exit=0 完成：21/21</code></pre>
 <h2>边界与没做的事</h2>
 <p>这是 24 个手工挑的判断点，不是覆盖率报告，也没有做等价变异判定：改一处后测试全绿，可能是测试漏了，也可能是语义等价（本次两处漏网都用探针确认了语义不等价：原版 400 / 201 与 10+2 次限速都真实变化）。只改了 <code>app.ts</code>、<code>auth.ts</code>、<code>mcp/server.ts</code> 三个文件，没碰 <code>store.ts</code> 与 schema 包；单测、E2E、冒烟均在 win32 x64 / Node v24.14.0 上跑，没在 Linux 复测；官网校验 <code>verify:web</code> 的 76 项与服务端、月老源码无关，没有纳入。S01、S13 两处缺口与对应补法已记录，本次只做测量，未改仓库里的测试代码。</p>
   </article>
-  <div class="pager"><span></span><a href="/notes/2026-12-21-mcp-tool-context-cost.html" style="text-align:right"><span class="dir">更早的一篇 →</span>月老工具清单占 5120 token 实测</a></div>
+  <div class="pager"><a href="/notes/2026-12-23-rate-limit-window-compare.html"><span class="dir">← 更新的一篇</span>同一 IP 限 10 次，三种限速窗口实测</a><a href="/notes/2026-12-21-mcp-tool-context-cost.html" style="text-align:right"><span class="dir">更早的一篇 →</span>月老工具清单占 5120 token 实测</a></div>
 </main>
 <footer>
   <div class="ft">
