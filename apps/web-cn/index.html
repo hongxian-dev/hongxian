@@ -262,10 +262,17 @@ npx -y @hongxian/mcp --print-config list       # 全部可用目标</pre>
 <!-- NOTES:START -->
     <div class="notes">
       <div class="notes-hd">
-        <h2>技术笔记<span class="cnt">12 篇</span></h2>
+        <h2>技术笔记<span class="cnt">13 篇</span></h2>
         <a class="more" href="/notes/">全部 →</a>
       </div>
       <ul class="nlist">
+      <li>
+        <a href="/notes/2026-12-24-canonical-json-signature.html">
+          <span class="nd">2026.12.24</span>
+          <span class="nt">签名为什么怕键序：规范化 JSON 实测</span>
+          <span class="ns">用 15 个边界判例横评 4 种规范化 JSON 写法，并拿真实匹配卡验签：键序打乱仍通过、顶层 replacer 会把嵌套字段清空、__proto__ 键被静默丢弃，以及 Node 与 Python 对 1.0 的序列化分歧让跨语言验签失败，附可抄实现。</span>
+        </a>
+      </li>
       <li>
         <a href="/notes/2026-12-23-rate-limit-window-compare.html">
           <span class="nd">2026.12.23</span>
@@ -292,13 +299,6 @@ npx -y @hongxian/mcp --print-config list       # 全部可用目标</pre>
           <span class="nd">2026.12.20</span>
           <span class="nt">原子写只挡半截文件：4 种并发计数写法实测</span>
           <span class="ns">仓库两处存储都写着「原子写」，但它只保证读到完整文件，不保证并发下不丢更新。6 进程各 20 次自增、5 轮轮换 4 种写法，附带半截文件把计数清零的复现与可直接抄走的加锁、追加函数。</span>
-        </a>
-      </li>
-      <li>
-        <a href="/notes/2026-12-19-path-traversal-guard.html">
-          <span class="nd">2026.12.19</span>
-          <span class="nt">存储路径逃逸守卫 5 种写法实测</span>
-          <span class="ns">存储层 path.resolve 之后加哪道检查才挡得住目录穿越？用 11 个真实落地用例和 5 种守卫写法：不检查、字符串前缀、补分隔符前缀、relative 判定（仓库现用）与加 realpath，逐项给出原样判定与 7 轮交错耗时，附 junction 逃逸路径与可直接抄走的守卫函数。</span>
         </a>
       </li>
       </ul>

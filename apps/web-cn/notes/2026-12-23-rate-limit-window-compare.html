@@ -297,7 +297,7 @@ footer{border-top:1px solid var(--line);background:var(--paper-2);padding:34px 0
   &quot;threeTenThousandMs&quot;: 3.5, &quot;mapSize&quot;: 1 }</code></pre>
 <p>几个坑提前说清：清扫按「补满一桶再加 1 分钟」判闲置，实测闲置 2 小时的旧键被删除后重新拿满 10 个（第 11 次拒绝），不会整表清空；<code>b.tokens</code> 更新用了 <code>Math.min</code> 封顶，防止闲置越久令牌无限涨；被拒分支在扣减之前，所以重试不会惩罚自己。还要注意，取不到 IP 时现在的代码是直接不计数的，换实现时必须明确决定这一分支，别让它继续藏在 <code>null</code> 里；XFF 信任问题也不会因为换算法而消失。接回 <code>app.ts</code> 时，调用点在 <code>POST /v2/publish/otp</code> 第 457 行，判断方向要从 <code>bumpIp(...) &gt; 10</code> 改成 <code>!limiter.take(key, now)</code>。另外 429 的文案只说「请稍后再试」，没有给出还要等多久，换实现时可以顺带算出令牌补回时间返回给客户端，减少无谓重试。</p>
   </article>
-  <div class="pager"><span></span><a href="/notes/2026-12-22-mutation-testing-four-layers.html" style="text-align:right"><span class="dir">更早的一篇 →</span>改坏 24 处代码，四层测试各抓到几处</a></div>
+  <div class="pager"><a href="/notes/2026-12-24-canonical-json-signature.html"><span class="dir">← 更新的一篇</span>签名为什么怕键序：规范化 JSON 实测</a><a href="/notes/2026-12-22-mutation-testing-four-layers.html" style="text-align:right"><span class="dir">更早的一篇 →</span>改坏 24 处代码，四层测试各抓到几处</a></div>
 </main>
 <footer>
   <div class="ft">

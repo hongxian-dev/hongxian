@@ -102,9 +102,16 @@ footer{border-top:1px solid var(--line);background:var(--paper-2);padding:34px 0
   <div class="kicker">INDEX / 全部笔记</div>
   <h1>技术笔记</h1>
   <p class="lede">这里记录 AI Agent 工程里实际踩到的问题：判断依据、实测数据、以及为什么最后选了某一种做法。每篇都尽量能复现。</p>
-  <div class="meta"><span>共 12 篇</span><span>持续更新</span></div>
+  <div class="meta"><span>共 13 篇</span><span>持续更新</span></div>
   <article>
     <ul class="arch">
+      <li>
+        <a href="/notes/2026-12-24-canonical-json-signature.html">
+          <span class="d">2026.12.24</span>
+          <span class="t">签名为什么怕键序：规范化 JSON 实测</span>
+          <span class="s">用 15 个边界判例横评 4 种规范化 JSON 写法，并拿真实匹配卡验签：键序打乱仍通过、顶层 replacer 会把嵌套字段清空、__proto__ 键被静默丢弃，以及 Node 与 Python 对 1.0 的序列化分歧让跨语言验签失败，附可抄实现。</span>
+        </a>
+      </li>
       <li>
         <a href="/notes/2026-12-23-rate-limit-window-compare.html">
           <span class="d">2026.12.23</span>
