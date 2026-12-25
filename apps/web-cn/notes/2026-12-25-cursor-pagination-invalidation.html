@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>游标指向的卡被撤掉后，广场分页从头再来 · 红线技术笔记</title>
+<meta name="description" content="用真实服务复现广场分页边界：游标卡被撤下或 TTL 清扫后，下一页不报错，而是静默回第一页并重发前两条。横评 findIndex、报错、键集比较、偏移量四种写法在五种场景下的数据，附 1000 卡逐页重扫成本与可抄改法。">
+<meta name="theme-color" content="#C8102E">
+<link rel="canonical" href="https://hongxian.red/notes/2026-12-25-cursor-pagination-invalidation.html">
+<meta property="og:title" content="游标指向的卡被撤掉后，广场分页从头再来 · 红线技术笔记">
+<meta property="og:description" content="用真实服务复现广场分页边界：游标卡被撤下或 TTL 清扫后，下一页不报错，而是静默回第一页并重发前两条。横评 findIndex、报错、键集比较、偏移量四种写法在五种场景下的数据，附 1000 卡逐页重扫成本与可抄改法。">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://hongxian.red/notes/2026-12-25-cursor-pagination-invalidation.html">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 240'%3E%3Cpath d='M120 200C70 164 36 128 36 92C36 66 56 54 78 60C96 65 112 80 120 96C128 80 144 65 162 60C184 54 204 66 204 92C204 128 170 164 120 200Z' fill='none' stroke='%23C8102E' stroke-width='16' stroke-linejoin='round'/%3E%3Ccircle cx='120' cy='124' r='44' fill='%23C8102E'/%3E%3Ccircle cx='106' cy='120' r='9' fill='%23FDFBF7'/%3E%3Ccircle cx='134' cy='120' r='9' fill='%23FDFBF7'/%3E%3C/svg%3E">
+<style>
+:root{--red:#C8102E;--red-deep:#A60F26;--red-tint:#FBEAEC;--orange:#F08200;--ink:#1F2937;--ink-2:#374151;--muted:#6B7280;--faint:#9CA3AF;--paper:#FDFBF7;--paper-2:#F6F2EA;--line:#E7E1D6;
+--sans:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
+--mono:ui-monospace,Consolas,'Courier New',monospace;--serif:Georgia,'Times New Roman',serif}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.8;-webkit-font-smoothing:antialiased}
+::selection{background:var(--red);color:#fff}
+a{color:var(--red);text-decoration:none;border-bottom:1px solid rgba(200,16,46,.28)}
+a:hover{color:var(--red-deep);border-bottom-color:var(--red-deep)}
+:focus-visible{outline:2px solid var(--red);outline-offset:3px;border-radius:3px}
+.wrap{max-width:760px;margin:0 auto;padding:0 26px}
+header{border-bottom:1px solid var(--line);background:var(--paper)}
+.hd{max-width:760px;margin:0 auto;padding:18px 26px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.logo{display:flex;align-items:center;gap:9px;font-weight:800;letter-spacing:2px;font-size:16px;border:0;color:var(--ink)}
+.logo svg{width:26px;height:26px}
+.logo em{font-family:var(--serif);font-style:italic;font-weight:400;font-size:11px;color:var(--faint);letter-spacing:1px}
+.hd nav{margin-left:auto;display:flex;gap:20px;font-size:13.5px}
+.hd nav a{color:var(--ink-2);border:0;padding:2px 0}
+.hd nav a:hover{color:var(--red)}
+.hd nav a.on{color:var(--red)}
+main{padding:40px 0 10px}
+.kicker{font-family:var(--mono);font-size:12px;letter-spacing:2px;color:var(--red);text-transform:uppercase;margin-bottom:14px}
+h1{font-size:clamp(25px,4.2vw,34px);line-height:1.35;letter-spacing:-.4px;font-weight:800;margin-bottom:14px}
+.lede{font-size:16.5px;color:var(--ink-2);max-width:38em;margin-bottom:20px}
+.meta{display:flex;flex-wrap:wrap;gap:6px 16px;font-family:var(--mono);font-size:12px;color:var(--muted);padding-bottom:26px;border-bottom:1px solid var(--line)}
+.meta span::before{content:"·";margin-right:6px;color:var(--faint)}
+.meta span:first-child::before{content:none;margin:0}
+.tag{display:inline-block;font-family:var(--mono);font-size:11px;color:var(--red);border:1px solid rgba(200,16,46,.3);padding:1px 7px;border-radius:3px;margin-right:6px;letter-spacing:.5px}
+article{padding:30px 0 20px}
+article h2{font-size:21px;font-weight:800;letter-spacing:-.2px;margin:36px 0 14px;padding-top:6px}
+article h3{font-size:17px;font-weight:800;margin:26px 0 10px}
+article h4{font-size:15px;font-weight:700;margin:20px 0 8px;color:var(--ink-2)}
+article p{margin-bottom:16px;color:var(--ink-2)}
+article strong{color:var(--ink);font-weight:700}
+article ul,article ol{margin:0 0 16px;padding-left:1.4em;color:var(--ink-2)}
+article li{margin-bottom:8px}
+article li::marker{color:var(--red)}
+article code{font-family:var(--mono);font-size:13px;background:var(--paper-2);padding:1.5px 5px;border-radius:3px;color:var(--ink)}
+article pre{background:#fff;border:1px solid var(--line);border-left:3px solid var(--red);padding:14px 16px;overflow-x:auto;margin:16px 0;border-radius:0 4px 4px 0}
+article pre code{background:none;padding:0;font-size:12.5px;line-height:1.7;color:var(--ink-2)}
+article blockquote{border-left:2px solid var(--line);padding:2px 0 2px 18px;margin:18px 0;color:var(--muted);font-size:15px}
+article blockquote p:last-child{margin-bottom:0}
+article hr{border:0;border-top:1px solid var(--line);margin:30px 0}
+article img{max-width:100%;height:auto;margin:18px 0;border:1px solid var(--line);border-radius:4px}
+.tbl-wrap{overflow-x:auto;margin:18px 0}
+article table{width:100%;border-collapse:collapse;font-size:13.5px}
+article th{text-align:left;font-weight:700;font-size:12px;letter-spacing:.5px;color:var(--muted);padding:8px 10px;border-bottom:1.5px solid var(--line);white-space:nowrap}
+article td{padding:10px;border-bottom:1px solid var(--line);color:var(--ink-2);vertical-align:top}
+article td:first-child{color:var(--ink);font-weight:600;white-space:nowrap}
+.box{border:1px solid var(--line);border-left:3px solid var(--faint);padding:14px 16px;margin:20px 0;background:var(--paper-2);font-size:14px}
+.box b{display:block;font-size:12.5px;letter-spacing:1px;text-transform:uppercase;margin-bottom:6px;color:var(--muted)}
+.box p{font-size:14px;margin-bottom:10px}
+.box p:last-child{margin-bottom:0}
+.box-tip{border-left-color:var(--red)}
+.box-tip b{color:var(--red)}
+.box-warn{border-left-color:var(--orange);background:#FDF7ED}
+.box-warn b{color:#B25A00}
+.pager{display:flex;justify-content:space-between;gap:16px;border-top:1px solid var(--line);margin-top:36px;padding:22px 0 10px;font-size:14px}
+.pager a{border:0;max-width:48%}
+.pager .dir{display:block;font-family:var(--mono);font-size:11px;color:var(--faint);letter-spacing:1px}
+footer{border-top:1px solid var(--line);background:var(--paper-2);padding:34px 0 46px;margin-top:30px}
+.ft{max-width:760px;margin:0 auto;padding:0 26px;font-size:12.5px;color:var(--muted);line-height:2}
+.ft .row{display:flex;flex-wrap:wrap;gap:6px 20px;margin-bottom:10px}
+.ft a{color:var(--muted);border-bottom-color:var(--line)}
+.ft a:hover{color:var(--red)}
+.ft .sep{height:1px;background:var(--line);margin:16px 0}
+.ft .fine{font-size:11.5px;color:var(--faint);line-height:1.9}
+.ft .fine b{color:var(--muted);font-weight:600}
+@media(max-width:620px){main{padding:28px 0 0}article{padding:22px 0}.hd nav{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="hd">
+    <a class="logo" href="/">
+      <svg viewBox="0 0 240 240" aria-hidden="true"><path d="M120 200C70 164 36 128 36 92C36 66 56 54 78 60C96 65 112 80 120 96C128 80 144 65 162 60C184 54 204 66 204 92C204 128 170 164 120 200Z" fill="none" stroke="#C8102E" stroke-width="16" stroke-linejoin="round"/><circle cx="120" cy="124" r="44" fill="#C8102E"/><circle cx="106" cy="120" r="8.5" fill="#FDFBF7"/><circle cx="134" cy="120" r="8.5" fill="#FDFBF7"/></svg>
+      红线 <em>HONGXIAN</em>
+    </a>
+    <nav>
+      <a href="/" class="">项目</a>
+      <a href="/notes/" class="on">笔记</a>
+      <a href="https://github.com/hongxian-dev/hongxian">GitHub</a>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <div class="kicker">技术笔记 / 2026-12-25</div>
+  <h1>游标指向的卡被撤掉后，广场分页从头再来</h1>
+  <p class="lede">用真实服务复现广场分页边界：游标卡被撤下或 TTL 清扫后，下一页不报错，而是静默回第一页并重发前两条。横评 findIndex、报错、键集比较、偏移量四种写法在五种场景下的数据，附 1000 卡逐页重扫成本与可抄改法。</p>
+  <div class="meta">
+    <span>2026.12.25</span>
+    <span>约 2788 字</span>
+    <span>7 分钟</span>
+    <span class="tag">游标分页</span><span class="tag">键集分页</span><span class="tag">Node.js</span><span class="tag">实测</span>
+  </div>
+  <article>
+<p>前十三篇量过验签开销、退出码、冷启动、打包体积、版本漂移、信封校验、路径逃逸、并发写、工具清单 token、变异测试、限速窗口与规范化 JSON，分页一直是空白。这一篇的主角是 <code>packages/server/src/store.ts</code> 里最短的一行：</p>
+<pre><code class="language-js">const start = cursor
+  ? all.findIndex((c) =&gt; cursorKey(c) === cursor) + 1
+  : 0;</code></pre>
+<p><code>cursorKey</code> 是 <code>uploaded_at|owner_hex</code> 拼接的字符串。问题就藏在 <code>findIndex</code> 的返回值里：游标指向的那张卡不在了，<code>findIndex</code> 返回 <code>-1</code>，<code>+1</code> 恰好是 <code>0</code>。分页不会报错，而是静默从第一条重新切一页。下面用真实 <code>createApp</code> 把这条路径跑出来，再横评四种游标写法，并量一量逐页重扫全池的代价。所有数字来自 2026-12-25 本次运行。</p>
+<h2>先说结论</h2>
+<div class="tbl-wrap"><table><thead><tr><th>写法</th><th>游标卡被撤后走完全程</th><th>伪造游标</th><th>结论</th></tr></thead><tbody><tr><td>A 现用 <code>findIndex + 1</code></td><td>12 条，去重 10，重复 2</td><td>200 静默回第一页</td><td>不报错但重发</td></tr><tr><td>B 未命中即报错</td><td>第 2 页报错，只拿到 3/10</td><td>报错</td><td>安全但误伤合法删卡</td></tr><tr><td>C 键集比较 <code>key &gt; cursor</code></td><td>10 条，0 重复，0 漏</td><td>报错（格式校验）</td><td>推荐</td></tr><tr><td>D 偏移量 <code>offset</code></td><td>9 条，漏 1</td><td>报错</td><td>任意前置删除都漏项</td></tr></tbody></table></div>
+<p>另有两组数字：10 张卡按 <code>limit=3</code> 正常翻页是 3/3/3/1 共 4 页、10 条全唯一；1000 张卡单次全读 124.48ms，按 <code>limit=100</code> 翻完 10 页共 1272.28ms，是单次读取的 10.22 倍。</p>
+<p>一句话读法：<strong>游标不是位置指针，是排序键的边界。</strong> 拿游标去数组里找下标，删除就会把它变成「从头开始」；拿游标去比较键，删除只是少一个元素。</p>
+<h2>实验现场</h2>
+<p>HEAD <code>68380af</code>，Windows x64，Node v24.14.0。脚本放在系统临时目录，不写仓库。服务端用真实 <code>ServerStore</code>（临时数据目录）与 <code>createApp</code>，通过 Hono 的 <code>app.request</code> 走真实路由（同进程，不经 TCP）。10 个真实 Ed25519 密钥各自注册（<code>POST /v2/identity/register</code>），再上传签名过的 <code>plaza_card</code>（<code>POST /v2/cards</code>），10 次全部 201，<code>uploaded_at</code> 10 个互不相同（每次间隔 6ms）。策略横评用同一份有序 10 条数据做纯函数实现；扫描成本用 1000 张同形状卡直写存储后计时。</p>
+<h2>一、正常翻页与游标长什么样</h2>
+<p>先看基线。池里 10 张卡，<code>GET /v2/cards?limit=3</code> 走到底：</p>
+<pre><code>p1 status = 200 n = 3
+p1 cursor = 2026-12-25T12:49:05.936Z|184bcf4d8e85...dec69
+p1 cursor length = 89
+walk pages = [3, 3, 3, 1]   next_cursor = [cursor, cursor, cursor, null]
+total = 10  unique = 10  dups = 0</code></pre>
+<p>游标 89 个字符：24 位 ISO 时间戳，加 1 位竖线，加 64 位 <code>owner_key_id</code> 的十六进制。带上 owner 十六进制是为了同一毫秒上传的卡也有确定键。一切正常时，这个设计没有任何毛病。</p>
+<h2>二、撤掉游标那一张，下一页回到开头</h2>
+<p>第一页拿到 3 张，记下 <code>next_cursor</code>（指向第 3 张卡）。然后用卡主的密钥签名 <code>DELETE /v2/cards/&lt;指纹&gt;</code> 把第 3 张撤下：</p>
+<pre><code>DELETE cursor card status = 200 body = {&quot;withdrawn&quot;:true}
+pool size after delete = 9
+old page1 ids = [&quot;6f333d&quot;, &quot;dae41f&quot;, &quot;7d8302&quot;]
+next page with old cursor: status = 200 n = 3
+old page2 ids = [&quot;6f333d&quot;, &quot;dae41f&quot;, &quot;00483d&quot;]
+next_cursor same as new page1 last? =&gt; true
+after-old-cursor pages =
+  [[&quot;6f333d&quot;,&quot;dae41f&quot;,&quot;00483d&quot;],
+   [&quot;f2e25f&quot;,&quot;87b799&quot;,&quot;dcf40a&quot;],
+   [&quot;5a1128&quot;,&quot;2bdaf4&quot;,&quot;3659f5&quot;]]
+combined total = 12  unique = 10  dups = 2</code></pre>
+<p>用旧游标请求，服务端返回 200 和 3 张卡，前两张与第一页一模一样；从旧游标继续翻到底，全程 12 条里有 10 个唯一键、2 个重复（<code>6f333d</code> 与 <code>dae41f</code> 各出现两次）。</p>
+<p>这不是死循环：第二页返回的 <code>next_cursor</code> 指向现存卡，再下一页就接上了。代价是前一页的条目被重发一遍。注意出错条件很窄——<strong>只有游标指向的那张卡不在了才触发</strong>。把第一页第一张（非游标卡）撤掉再翻页，游标那张仍在，<code>findIndex</code> 能命中，下一页返回 3 张新卡且 <code>next_cursor</code> 为 null，没有重复。</p>
+<p>再看 TTL 路径。6 张卡里让第 3 张 1.5 秒后过期，等 1.8 秒后先不清扫：</p>
+<pre><code>after expiry, before sweep: listed n = 6  expired card still listed? true
+sweepExpired() = {&quot;cards&quot;:1,&quot;envelopes&quot;:0,&quot;challenges&quot;:0}
+after sweep: listed n = 5
+next page with old cursor: status = 200 ids = [&quot;6daa74&quot;,&quot;785cc7&quot;,&quot;3cedf6&quot;]
+client filterPlazaPool(page2, seen=page1):
+  passed = 1  rejected = 2  reasons = [&quot;已浏览过&quot;,&quot;已浏览过&quot;]</code></pre>
+<p>两层事实叠在一起：列表不按 <code>expires_at</code> 过滤，过期卡在被清扫前照常返回；清扫把游标卡删掉后，下一页同样回到开头，客户端本地去重把重复的两张标成「已浏览过」，于是这一页本该给 3 张新卡，实际只剩 1 张。读源码可知清扫只在启动时和每小时的 <code>setInterval</code> 里触发（<code>packages/server/src/index.ts:49-57</code>，周期 3600_000ms）——<strong>定时周期是读代码得到的，本次没有等一小时去实测</strong>，只是直接调用 <code>store.sweepExpired()</code> 模拟清扫发生后的状态。</p>
+<p>同一写法也出现在信箱 <code>listEnvelopes</code>（<code>store.ts:330</code>）。实测 4 封信、<code>limit=2</code>：第一页 <code>[&quot;1&quot;,&quot;2&quot;]</code>、游标指向第 2 封；删掉第 2 封后再取，返回 <code>[&quot;1&quot;,&quot;3&quot;]</code>、新游标指向第 3 封，第一封被重发。客户端 <code>mailbox_pull</code> 有 20 页防呆上限，所以不会无限转，但分页契约一样是坏的。</p>
+<h2>三、伪造游标：200，不是 400</h2>
+<p>换一个干净的 6 卡实例，直接传 <code>cursor=not-a-real-cursor</code>：</p>
+<pre><code>normal p1 status = 200 ids = [&quot;253d5d&quot;, &quot;27f7be&quot;, &quot;aa84eb&quot;]
+forged cursor status = 200 n = 3 ids = [&quot;253d5d&quot;, &quot;27f7be&quot;, &quot;aa84eb&quot;]
+forged == normal p1 ids? true
+forged next_cursor === normal p1 next_cursor? true</code></pre>
+<p>状态码 200，条目与正常第一页逐项相同，连 <code>next_cursor</code> 都一样。服务端对游标内容零校验，任何字符串都走 <code>-1 + 1 = 0</code> 这条暗道。客户端如果因为网络重试或本地状态错乱传了旧游标，看到的不是「游标失效」，而是「又给我发了第一页」。语义上更麻烦的是：调用方拿不到任何可用于判断失败的信号，只能靠自己做内容去重，而游标本身已经把「出错」伪装成了「正常的一页」。</p>
+<h2>四、四种写法，五种场景</h2>
+<p>同样 10 张卡（C1–C10），<code>limit=3</code> 翻到 <code>next_cursor</code> 为 null 或报错为止，重复 = 总条数减唯一键数，漏 = 最终池里从未返回过的卡。横评结果：</p>
+<div class="tbl-wrap"><table><thead><tr><th>场景</th><th>A 现用</th><th>B 报错</th><th>C 键集</th><th>D 偏移</th></tr></thead><tbody><tr><td>无变更</td><td>10 条 / 0 重</td><td>10 条 / 0 重</td><td>10 条 / 0 重</td><td>10 条 / 0 重</td></tr><tr><td>撤掉游标卡 C3</td><td>12 条 / 重 2</td><td>第 2 页报错 / 缺 7</td><td>10 条 / 0 重</td><td>9 条 / 漏 1</td></tr><tr><td>撤掉第一页首卡 C1</td><td>10 条 / 0 重</td><td>10 条 / 0 重</td><td>10 条 / 0 重</td><td>9 条 / 漏 1</td></tr><tr><td>伪造游标</td><td>13 条 / 重 3</td><td>报错 / 缺 7</td><td>报错 / 缺 7</td><td>报错 / 缺 7</td></tr><tr><td>中途追加 C11</td><td>11 条 / 0 重</td><td>11 条 / 0 重</td><td>11 条 / 0 重</td><td>11 条 / 0 重</td></tr></tbody></table></div>
+<p>逐行看差别：</p>
+<ul><li><strong>A 现用</strong>：删游标卡后重发 2 条；伪造游标时回到第一页，但新 <code>next_cursor</code> 指向有效的 C3，后面又能接上，所以是 13 条、3 个重复，而不是卡死。</li><li><strong>B 报错</strong>：游标找不到就返回错误。不再静默给错数据，但合法的「卡刚被撤」也会让整个翻页中断；最终池 9 张里只拿到 3 张，7 张没返回。</li><li><strong>C 键集</strong>：不查下标，直接取 <code>key &gt; cursor</code> 的剩余项。游标卡被删，边界还在，下一页从 C4 继续，10 条全唯一；伪造游标被格式校验拦成 400。代价是排序必须与键的字典序一致——现用排序只比 <code>uploaded_at</code>，相等时返回 0，键集版必须把 <code>cursorKey</code> 当排序比较器，否则同毫秒的卡跨页可能乱序。</li><li><strong>D 偏移</strong>：页码式 <code>slice(offset, offset+limit)</code>。删除任意一张前页项，后面整体前移，下一页跳过一条：删 C3 会漏 C4，删 C1 也会漏 C4。</li></ul>
+<p>B 与 C 的差别不在「要不要报错」，而在「删除算异常还是算正常」。游标卡被撤、被 TTL 清扫都是系统允许的常规事件，键集分页把它当作少一个元素继续走，调用方一次都不用重来；B 把这类事件升级成错误，客户端得自己实现「收到 400 就从第一页重扫」，否则翻页当场中断。C 的代价是正则与 <code>cursorKey</code> 格式绑死：服务端用 <code>new Date().toISOString()</code> 生成时间戳，格式永远是毫秒 ISO，将来若改时间戳精度，必须同步改正则，否则所有请求都会 400。D 唯一的长处是实现短，适合列表几乎不发生删除的场景；红线广场有主动撤卡和过期清扫，正好不在其列。</p>
+<h2>五、逐页重扫的成本</h2>
+<p>正确性之外，还有一笔固定开销：<code>listCards</code> 每次被调用都 <code>readdirSync</code> 整个目录、逐个 <code>readFileSync</code> 加 <code>JSON.parse</code>、排序，再切片。游标不减少任何一次读盘。用 1000 张卡（结构化后单张约 750 B，直写 store，先做一次 5 条预热读）计时：</p>
+<pre><code>single full read (1000) = 124.48 ms, items=1000
+walk 10 pages (limit=100) total = 1272.28 ms
+per page ms = [152.85, 127.62, 132.12, 151.34, 133.45,
+               110.62, 111.26, 108.22, 116.45, 128.26]
+rescan ratio = 10.22x</code></pre>
+<p>10 页就是 10 次全量扫描，累计 1272.28ms，平均每页 127ms，最慢 152.85ms、最快 108.22ms。绝对耗时依赖本机临时目录，换成 SSD 或容器 overlayfs 会变；10.22 倍来自「每页重扫」这个结构，不来自磁盘型号。1000 张卡在这个单线程服务里翻 10 页要占住 CPU 一秒多，量级已经不该忽略。</p>
+<p>顺带说一句：十几张卡的实例上，A 的问题在「没有删除、没有过期」的真空里不会出现，这也是它一直没被现有测试抓到的原因；一旦引入主动撤卡、TTL 清扫或客户端长期缓存游标，重复页才会露面。CI 里加一条「撤掉游标卡再翻页」的用例，比任何人工回归都便宜。</p>
+<svg viewBox="0 0 680 320" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;margin:20px 0;border:1px solid #E7E1D6;border-radius:4px;background:#fff">
+<text x="24" y="30" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="15" font-weight="700" fill="#1F2937">游标指向的卡被删后：下一页从第一页重来</text>
+<line x1="340" y1="48" x2="340" y2="300" stroke="#E7E1D6" stroke-width="1"/>
+<text x="24" y="66" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" fill="#6B7280">第一页返回（limit=3）</text>
+<rect x="24" y="80" width="84" height="40" rx="4" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="66" y="105" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="13" fill="#1F2937">C1</text>
+<rect x="122" y="80" width="84" height="40" rx="4" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="164" y="105" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="13" fill="#1F2937">C2</text>
+<rect x="220" y="80" width="84" height="40" rx="4" fill="#FDFBF7" stroke="#C8102E" stroke-width="2"/>
+<text x="262" y="105" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="13" fill="#C8102E">C3</text>
+<text x="168" y="138" font-family="ui-monospace,Consolas,monospace" font-size="10.5" fill="#C8102E">next_cursor → C3 的键</text>
+<text x="24" y="170" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" fill="#F08200">撤卡 / TTL 清扫后：C3 不在池中</text>
+<line x1="262" y1="178" x2="262" y2="194" stroke="#6B7280" stroke-width="1.5"/>
+<polygon points="257,193 267,193 262,201" fill="#6B7280"/>
+<text x="24" y="222" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">旧游标请求（仍在池中 9 张）</text>
+<rect x="24" y="234" width="84" height="34" rx="4" fill="#FDFBF7" stroke="#F08200" stroke-width="2"/>
+<text x="66" y="256" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="12" fill="#F08200">C1</text>
+<rect x="122" y="234" width="84" height="34" rx="4" fill="#FDFBF7" stroke="#F08200" stroke-width="2"/>
+<text x="164" y="256" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="12" fill="#F08200">C2</text>
+<rect x="220" y="234" width="84" height="34" rx="4" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="262" y="256" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="12" fill="#1F2937">C4</text>
+<text x="24" y="292" font-family="ui-monospace,Consolas,monospace" font-size="10.5" fill="#C8102E">findIndex = -1 → +1 = 0 → 从第 1 条重切 3 张</text>
+<text x="356" y="66" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12" fill="#6B7280">把两页拼起来看</text>
+<text x="356" y="90" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">第 1 页</text>
+<rect x="356" y="98" width="64" height="34" rx="4" fill="#FDFBF7" stroke="#F08200" stroke-width="2"/>
+<text x="388" y="120" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="12" fill="#F08200">C1</text>
+<rect x="430" y="98" width="64" height="34" rx="4" fill="#FDFBF7" stroke="#F08200" stroke-width="2"/>
+<text x="462" y="120" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="12" fill="#F08200">C2</text>
+<rect x="504" y="98" width="64" height="34" rx="4" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="536" y="120" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="12" fill="#1F2937">C3</text>
+<text x="356" y="160" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">第 2 页（旧游标）</text>
+<rect x="356" y="168" width="64" height="34" rx="4" fill="#FDFBF7" stroke="#F08200" stroke-width="2"/>
+<text x="388" y="190" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="12" fill="#F08200">C1</text>
+<rect x="430" y="168" width="64" height="34" rx="4" fill="#FDFBF7" stroke="#F08200" stroke-width="2"/>
+<text x="462" y="190" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="12" fill="#F08200">C2</text>
+<rect x="504" y="168" width="64" height="34" rx="4" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="536" y="190" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="12" fill="#1F2937">C4</text>
+<rect x="572" y="176" width="14" height="14" rx="2" fill="#F08200"/>
+<text x="592" y="188" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#F08200">重复</text>
+<text x="356" y="238" font-family="ui-monospace,Consolas,monospace" font-size="12" fill="#1F2937">全程 12 条 · 唯一 10 · 重复 2</text>
+<text x="356" y="264" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">不是死循环：新游标指向 C4，下一页接上</text>
+<text x="356" y="288" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">删除非游标卡（如 C1）不触发，游标仍能命中</text>
+</svg>
+<p>上图的 12 条来自第二节真实请求的拼接：第一页 3 条加旧游标之后三页共 9 条，去重后 10 条。</p>
+<svg viewBox="0 0 680 240" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;margin:20px 0;border:1px solid #E7E1D6;border-radius:4px;background:#fff">
+<text x="24" y="30" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="15" font-weight="700" fill="#1F2937">1,000 张卡：单次全读 124.48ms，逐页 10 次共 1,272.28ms</text>
+<text x="24" y="54" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">两段同比例（0.30 px/ms）；条长按耗时绘制，limit=100</text>
+<text x="24" y="96" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12.5" fill="#1F2937">单次全读 1000 张</text>
+<rect x="200" y="78" width="37" height="26" rx="3" fill="#6B7280"/>
+<text x="250" y="96" font-family="ui-monospace,Consolas,monospace" font-size="12" fill="#6B7280">124.48 ms</text>
+<text x="24" y="144" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12.5" fill="#1F2937">逐页 10 页累计</text>
+<rect x="200" y="126" width="382" height="26" rx="3" fill="#C8102E"/>
+<text x="200" y="174" font-family="ui-monospace,Consolas,monospace" font-size="13" fill="#C8102E">1,272.28 ms（每页 108.22–152.85 ms）</text>
+<text x="486" y="98" font-family="ui-monospace,Consolas,monospace" font-size="20" font-weight="700" fill="#C8102E">10.22×</text>
+<text x="486" y="116" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="10.5" fill="#6B7280">逐页累计 ÷ 单次全读</text>
+<text x="24" y="210" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">测于本机临时目录（1000 个约 750 B 的 JSON 文件，预热一次后计时）；游标每次都会重读全池并排序</text>
+</svg>
+<svg viewBox="0 0 680 300" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;margin:20px 0;border:1px solid #E7E1D6;border-radius:4px;background:#fff">
+<text x="24" y="28" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="15" font-weight="700" fill="#1F2937">游标卡 C3 被删后：四种写法把哪几张交给了调用方</text>
+<rect x="24" y="42" width="12" height="12" rx="2" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="42" y="52" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="10.5" fill="#374151">返回一次</text>
+<rect x="108" y="42" width="12" height="12" rx="2" fill="#F08200"/>
+<text x="126" y="52" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="10.5" fill="#F08200">重复返回</text>
+<rect x="206" y="42" width="12" height="12" rx="2" fill="#FDFBF7" stroke="#C8102E" stroke-width="1.5"/>
+<text x="224" y="52" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="10.5" fill="#C8102E">最终池里漏掉</text>
+<rect x="320" y="42" width="12" height="12" rx="2" fill="#FDFBF7" stroke="#E7E1D6" stroke-width="1.5"/>
+<text x="338" y="52" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="10.5" fill="#6B7280">已撤下 / 未轮到</text>
+<text x="24" y="92" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12.5" font-weight="700" fill="#1F2937">A 现用</text>
+<text x="24" y="108" font-family="ui-monospace,Consolas,monospace" font-size="9.5" fill="#6B7280">findIndex+1</text>
+<rect x="176" y="78" width="34" height="26" rx="3" fill="#F08200"/>
+<text x="193" y="95" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#FDFBF7">C1</text>
+<rect x="213" y="78" width="34" height="26" rx="3" fill="#F08200"/>
+<text x="230" y="95" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#FDFBF7">C2</text>
+<rect x="250" y="78" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#E7E1D6" stroke-width="1.5"/>
+<text x="267" y="95" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#6B7280">C3</text>
+<rect x="287" y="78" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="304" y="95" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#1F2937">C4</text>
+<rect x="324" y="78" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="341" y="95" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#1F2937">C5</text>
+<rect x="361" y="78" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="378" y="95" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#1F2937">C6</text>
+<rect x="398" y="78" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="415" y="95" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#1F2937">C7</text>
+<rect x="435" y="78" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="452" y="95" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#1F2937">C8</text>
+<rect x="472" y="78" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="489" y="95" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#1F2937">C9</text>
+<rect x="509" y="78" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="526" y="95" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#1F2937">C10</text>
+<text x="556" y="95" font-family="ui-monospace,Consolas,monospace" font-size="10.5" fill="#1F2937">12 条 重 2</text>
+<text x="24" y="138" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12.5" font-weight="700" fill="#1F2937">B 报错</text>
+<text x="24" y="154" font-family="ui-monospace,Consolas,monospace" font-size="9.5" fill="#6B7280">未命中即 400</text>
+<rect x="176" y="124" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="193" y="141" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#1F2937">C1</text>
+<rect x="213" y="124" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="230" y="141" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#1F2937">C2</text>
+<rect x="250" y="124" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#E7E1D6" stroke-width="1.5"/>
+<text x="267" y="141" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#6B7280">C3</text>
+<rect x="287" y="124" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#C8102E" stroke-width="1.5"/>
+<text x="304" y="141" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#C8102E">C4</text>
+<rect x="324" y="124" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#C8102E" stroke-width="1.5"/>
+<text x="341" y="141" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#C8102E">C5</text>
+<rect x="361" y="124" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#C8102E" stroke-width="1.5"/>
+<text x="378" y="141" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#C8102E">C6</text>
+<rect x="398" y="124" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#C8102E" stroke-width="1.5"/>
+<text x="415" y="141" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#C8102E">C7</text>
+<rect x="435" y="124" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#C8102E" stroke-width="1.5"/>
+<text x="452" y="141" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#C8102E">C8</text>
+<rect x="472" y="124" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#C8102E" stroke-width="1.5"/>
+<text x="489" y="141" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#C8102E">C9</text>
+<rect x="509" y="124" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#C8102E" stroke-width="1.5"/>
+<text x="526" y="141" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#C8102E">C10</text>
+<text x="556" y="141" font-family="ui-monospace,Consolas,monospace" font-size="10.5" fill="#C8102E">报错 缺 7</text>
+<text x="24" y="184" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12.5" font-weight="700" fill="#1F2937">C 键集</text>
+<text x="24" y="200" font-family="ui-monospace,Consolas,monospace" font-size="9.5" fill="#6B7280">key &gt; cursor</text>
+<rect x="176" y="170" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="193" y="187" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#1F2937">C1</text>
+<rect x="213" y="170" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="230" y="187" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#1F2937">C2</text>
+<rect x="250" y="170" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#E7E1D6" stroke-width="1.5"/>
+<text x="267" y="187" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#6B7280">C3</text>
+<rect x="287" y="170" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="304" y="187" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#1F2937">C4</text>
+<rect x="324" y="170" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="341" y="187" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#1F2937">C5</text>
+<rect x="361" y="170" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="378" y="187" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#1F2937">C6</text>
+<rect x="398" y="170" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="415" y="187" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#1F2937">C7</text>
+<rect x="435" y="170" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="452" y="187" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#1F2937">C8</text>
+<rect x="472" y="170" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="489" y="187" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#1F2937">C9</text>
+<rect x="509" y="170" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="526" y="187" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#1F2937">C10</text>
+<text x="556" y="187" font-family="ui-monospace,Consolas,monospace" font-size="10.5" fill="#1F2937">10 条 0 漏</text>
+<text x="24" y="230" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="12.5" font-weight="700" fill="#1F2937">D 偏移</text>
+<text x="24" y="246" font-family="ui-monospace,Consolas,monospace" font-size="9.5" fill="#6B7280">slice(offset)</text>
+<rect x="176" y="216" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="193" y="233" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#1F2937">C1</text>
+<rect x="213" y="216" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="230" y="233" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#1F2937">C2</text>
+<rect x="250" y="216" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#E7E1D6" stroke-width="1.5"/>
+<text x="267" y="233" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#6B7280">C3</text>
+<rect x="287" y="216" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#C8102E" stroke-width="1.5"/>
+<text x="304" y="233" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#C8102E">C4</text>
+<rect x="324" y="216" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="341" y="233" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#1F2937">C5</text>
+<rect x="361" y="216" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="378" y="233" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#1F2937">C6</text>
+<rect x="398" y="216" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="415" y="233" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#1F2937">C7</text>
+<rect x="435" y="216" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="452" y="233" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#1F2937">C8</text>
+<rect x="472" y="216" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="489" y="233" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#1F2937">C9</text>
+<rect x="509" y="216" width="34" height="26" rx="3" fill="#FDFBF7" stroke="#1F2937" stroke-width="1.5"/>
+<text x="526" y="233" text-anchor="middle" font-family="ui-monospace,Consolas,monospace" font-size="11" fill="#1F2937">C10</text>
+<text x="556" y="233" font-family="ui-monospace,Consolas,monospace" font-size="10.5" fill="#C8102E">9 条 漏 1</text>
+<text x="24" y="278" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif" font-size="11" fill="#6B7280">起始 10 张、limit=3；C3 在第 1 页返回后被撤下，最终池 9 张；左列标注写法，右列标注全程条数与异常</text>
+</svg>
+<h2>能直接抄走的改法</h2>
+<p>把「查下标」换成「比键」，并给游标加形状校验（下面示意改法未提交进仓库）：</p>
+<pre><code class="language-js">const CURSOR_RE =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\|[0-9a-f]{64}$/;
+
+function cursorKey(card) {
+  return `${card.uploaded_at}|${hexOf(card.envelope.meta.owner_key_id)}`;
+}
+
+function listCards(cursor, limit) {
+  if (cursor !== null &amp;&amp; !CURSOR_RE.test(cursor)) {
+    return { error: 'cursor 非法' };
+  }
+  const all = this.listFiles('cards')
+    .map((f) =&gt; this.readJson(`cards/${f}`))
+    .filter((c) =&gt; c !== null)
+    .sort((a, b) =&gt; {
+      const ka = cursorKey(a), kb = cursorKey(b);
+      return ka &lt; kb ? -1 : ka &gt; kb ? 1 : 0;
+    });
+  const rest = cursor
+    ? all.filter((c) =&gt; cursorKey(c) &gt; cursor)
+    : all;
+  const items = rest.slice(0, limit);
+  const next = rest.length &gt; limit
+    ? cursorKey(items[items.length - 1])
+    : null;
+  return { items, next_cursor: next };
+}</code></pre>
+<p>路由层接住错误，别让 <code>error</code> 混进正常响应：</p>
+<pre><code class="language-js">const page = store.listCards(cursor, limit);
+if (page.error) return c.json({ error: page.error }, 400);</code></pre>
+<p>三点说明：</p>
+<ol><li>排序比较器必须换成完整的 <code>cursorKey</code>，不能只比 <code>uploaded_at</code>。否则同一毫秒上传的卡在排序里是并列，字典序与数组序不一致，键集过滤会跨页错位。</li><li><code>listEnvelopes</code> 同理：把 <code>card_id</code> 当键做 <code>&gt;</code> 过滤，或至少改成「未命中返回 400」；不要保留 <code>-1 + 1 = 0</code>。</li><li>仓库现有测试 <code>packages/server/test/store.test.ts:81-95</code> 只覆盖无变更翻页（5 张、<code>limit=2</code>、三页取尽），没有删卡、没有非法游标。建议补两条：翻完第一页后撤掉游标卡，断言下一个页从下一张开始且无重复；传 <code>cursor=garbage</code>，断言 400。</li></ol>
+<p>键集只解决正确性，不解决第五节的重扫成本：每次调用仍然全量读目录。要省掉 10.22 倍那笔开销，得在内存里缓存排序结果或维护目录索引——那又是另一个话题，本次没有实测，不写进结论。</p>
+<h2>边界与适用范围</h2>
+<p>本次只在 Windows x64、Node v24.14.0、临时目录文件系统上测；HTTP 层走同进程 <code>app.request</code>，没有经过 TCP、nginx 与容器 overlayfs，绝对毫秒数换成生产环境会变，正确性结论与「每页全量重扫」的结构不随环境改变。TTL 部分直接调用 <code>store.sweepExpired()</code> 模拟清扫，没有等源码里 1 小时的定时器；「清扫只在启动和每小时一次」来自读 <code>packages/server/src/index.ts</code>，未做实机计时。</p>
+<p>回到那一行 <code>findIndex(...) + 1</code>：它的默认分支是 <code>0</code>，这是把「游标失效」写成了「从头再来」。键集比较的成本只多一次字符串比较，换掉的却是一整类删除、过期、伪造游标导致的重复页面。</p>
+  </article>
+  <div class="pager"><span></span><a href="/notes/2026-12-24-canonical-json-signature.html" style="text-align:right"><span class="dir">更早的一篇 →</span>签名为什么怕键序：规范化 JSON 实测</a></div>
+</main>
+<footer>
+  <div class="ft">
+    <div class="row">
+      <a href="/">项目说明</a>
+      <a href="/notes/">全部笔记</a>
+      <a href="https://github.com/hongxian-dev/hongxian">GitHub</a>
+      <a href="mailto:hello@hongxian.dev">hello@hongxian.dev</a>
+    </div>
+    <div class="sep"></div>
+    <div class="fine">
+      <b>备案信息</b>　<a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener">沪ICP备2026058718号</a><br>
+      本站为个人技术笔记站点，非经营性，不提供交互式服务，不收集访客个人信息。<br>
+      页面零外部请求：无统计脚本、无第三方字体、无 Cookie。　代码 MIT 许可，协议规范 CC-BY-SA 4.0
+    </div>
+  </div>
+</footer>
+</body>
+</html>

@@ -102,9 +102,16 @@ footer{border-top:1px solid var(--line);background:var(--paper-2);padding:34px 0
   <div class="kicker">INDEX / 全部笔记</div>
   <h1>技术笔记</h1>
   <p class="lede">这里记录 AI Agent 工程里实际踩到的问题：判断依据、实测数据、以及为什么最后选了某一种做法。每篇都尽量能复现。</p>
-  <div class="meta"><span>共 13 篇</span><span>持续更新</span></div>
+  <div class="meta"><span>共 14 篇</span><span>持续更新</span></div>
   <article>
     <ul class="arch">
+      <li>
+        <a href="/notes/2026-12-25-cursor-pagination-invalidation.html">
+          <span class="d">2026.12.25</span>
+          <span class="t">游标指向的卡被撤掉后，广场分页从头再来</span>
+          <span class="s">用真实服务复现广场分页边界：游标卡被撤下或 TTL 清扫后，下一页不报错，而是静默回第一页并重发前两条。横评 findIndex、报错、键集比较、偏移量四种写法在五种场景下的数据，附 1000 卡逐页重扫成本与可抄改法。</span>
+        </a>
+      </li>
       <li>
         <a href="/notes/2026-12-24-canonical-json-signature.html">
           <span class="d">2026.12.24</span>

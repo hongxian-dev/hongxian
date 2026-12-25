@@ -262,10 +262,17 @@ npx -y @hongxian/mcp --print-config list       # 全部可用目标</pre>
 <!-- NOTES:START -->
     <div class="notes">
       <div class="notes-hd">
-        <h2>技术笔记<span class="cnt">13 篇</span></h2>
+        <h2>技术笔记<span class="cnt">14 篇</span></h2>
         <a class="more" href="/notes/">全部 →</a>
       </div>
       <ul class="nlist">
+      <li>
+        <a href="/notes/2026-12-25-cursor-pagination-invalidation.html">
+          <span class="nd">2026.12.25</span>
+          <span class="nt">游标指向的卡被撤掉后，广场分页从头再来</span>
+          <span class="ns">用真实服务复现广场分页边界：游标卡被撤下或 TTL 清扫后，下一页不报错，而是静默回第一页并重发前两条。横评 findIndex、报错、键集比较、偏移量四种写法在五种场景下的数据，附 1000 卡逐页重扫成本与可抄改法。</span>
+        </a>
+      </li>
       <li>
         <a href="/notes/2026-12-24-canonical-json-signature.html">
           <span class="nd">2026.12.24</span>
@@ -292,13 +299,6 @@ npx -y @hongxian/mcp --print-config list       # 全部可用目标</pre>
           <span class="nd">2026.12.21</span>
           <span class="nt">月老工具清单占 5120 token 实测</span>
           <span class="ns">从真实 STDIO 进程抓取月老 21 个工具的 tools/list 响应行：19,681 字节，o200k 编码 5,120 token。拆解四块成本，横评 5 种瘦身写法，附测量脚本与两种分词口径。</span>
-        </a>
-      </li>
-      <li>
-        <a href="/notes/2026-12-20-atomic-write-lost-update.html">
-          <span class="nd">2026.12.20</span>
-          <span class="nt">原子写只挡半截文件：4 种并发计数写法实测</span>
-          <span class="ns">仓库两处存储都写着「原子写」，但它只保证读到完整文件，不保证并发下不丢更新。6 进程各 20 次自增、5 轮轮换 4 种写法，附带半截文件把计数清零的复现与可直接抄走的加锁、追加函数。</span>
         </a>
       </li>
       </ul>
