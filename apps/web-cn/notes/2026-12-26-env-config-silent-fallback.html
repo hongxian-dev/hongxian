@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>六个环境变量写错，服务一声不吭 · 红线技术笔记</title>
+<meta name="description" content="把红线服务真实启动 46 次，逐个喂坏 6 个环境变量。记录 PORT 的 8 种落点、true 与 false 为何反着来、空串怎样穿透默认值，最后给一份启动即报错的严格解析器与 27 个坏值横评。">
+<meta name="theme-color" content="#C8102E">
+<link rel="canonical" href="https://hongxian.red/notes/2026-12-26-env-config-silent-fallback.html">
+<meta property="og:title" content="六个环境变量写错，服务一声不吭 · 红线技术笔记">
+<meta property="og:description" content="把红线服务真实启动 46 次，逐个喂坏 6 个环境变量。记录 PORT 的 8 种落点、true 与 false 为何反着来、空串怎样穿透默认值，最后给一份启动即报错的严格解析器与 27 个坏值横评。">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://hongxian.red/notes/2026-12-26-env-config-silent-fallback.html">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 240'%3E%3Cpath d='M120 200C70 164 36 128 36 92C36 66 56 54 78 60C96 65 112 80 120 96C128 80 144 65 162 60C184 54 204 66 204 92C204 128 170 164 120 200Z' fill='none' stroke='%23C8102E' stroke-width='16' stroke-linejoin='round'/%3E%3Ccircle cx='120' cy='124' r='44' fill='%23C8102E'/%3E%3Ccircle cx='106' cy='120' r='9' fill='%23FDFBF7'/%3E%3Ccircle cx='134' cy='120' r='9' fill='%23FDFBF7'/%3E%3C/svg%3E">
+<style>
+:root{--red:#C8102E;--red-deep:#A60F26;--red-tint:#FBEAEC;--orange:#F08200;--ink:#1F2937;--ink-2:#374151;--muted:#6B7280;--faint:#9CA3AF;--paper:#FDFBF7;--paper-2:#F6F2EA;--line:#E7E1D6;
+--sans:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
+--mono:ui-monospace,Consolas,'Courier New',monospace;--serif:Georgia,'Times New Roman',serif}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.8;-webkit-font-smoothing:antialiased}
+::selection{background:var(--red);color:#fff}
+a{color:var(--red);text-decoration:none;border-bottom:1px solid rgba(200,16,46,.28)}
+a:hover{color:var(--red-deep);border-bottom-color:var(--red-deep)}
+:focus-visible{outline:2px solid var(--red);outline-offset:3px;border-radius:3px}
+.wrap{max-width:760px;margin:0 auto;padding:0 26px}
+header{border-bottom:1px solid var(--line);background:var(--paper)}
+.hd{max-width:760px;margin:0 auto;padding:18px 26px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.logo{display:flex;align-items:center;gap:9px;font-weight:800;letter-spacing:2px;font-size:16px;border:0;color:var(--ink)}
+.logo svg{width:26px;height:26px}
+.logo em{font-family:var(--serif);font-style:italic;font-weight:400;font-size:11px;color:var(--faint);letter-spacing:1px}
+.hd nav{margin-left:auto;display:flex;gap:20px;font-size:13.5px}
+.hd nav a{color:var(--ink-2);border:0;padding:2px 0}
+.hd nav a:hover{color:var(--red)}
+.hd nav a.on{color:var(--red)}
+main{padding:40px 0 10px}
+.kicker{font-family:var(--mono);font-size:12px;letter-spacing:2px;color:var(--red);text-transform:uppercase;margin-bottom:14px}
+h1{font-size:clamp(25px,4.2vw,34px);line-height:1.35;letter-spacing:-.4px;font-weight:800;margin-bottom:14px}
+.lede{font-size:16.5px;color:var(--ink-2);max-width:38em;margin-bottom:20px}
+.meta{display:flex;flex-wrap:wrap;gap:6px 16px;font-family:var(--mono);font-size:12px;color:var(--muted);padding-bottom:26px;border-bottom:1px solid var(--line)}
+.meta span::before{content:"·";margin-right:6px;color:var(--faint)}
+.meta span:first-child::before{content:none;margin:0}
+.tag{display:inline-block;font-family:var(--mono);font-size:11px;color:var(--red);border:1px solid rgba(200,16,46,.3);padding:1px 7px;border-radius:3px;margin-right:6px;letter-spacing:.5px}
+article{padding:30px 0 20px}
+article h2{font-size:21px;font-weight:800;letter-spacing:-.2px;margin:36px 0 14px;padding-top:6px}
+article h3{font-size:17px;font-weight:800;margin:26px 0 10px}
+article h4{font-size:15px;font-weight:700;margin:20px 0 8px;color:var(--ink-2)}
+article p{margin-bottom:16px;color:var(--ink-2)}
+article strong{color:var(--ink);font-weight:700}
+article ul,article ol{margin:0 0 16px;padding-left:1.4em;color:var(--ink-2)}
+article li{margin-bottom:8px}
+article li::marker{color:var(--red)}
+article code{font-family:var(--mono);font-size:13px;background:var(--paper-2);padding:1.5px 5px;border-radius:3px;color:var(--ink)}
+article pre{background:#fff;border:1px solid var(--line);border-left:3px solid var(--red);padding:14px 16px;overflow-x:auto;margin:16px 0;border-radius:0 4px 4px 0}
+article pre code{background:none;padding:0;font-size:12.5px;line-height:1.7;color:var(--ink-2)}
+article blockquote{border-left:2px solid var(--line);padding:2px 0 2px 18px;margin:18px 0;color:var(--muted);font-size:15px}
+article blockquote p:last-child{margin-bottom:0}
+article hr{border:0;border-top:1px solid var(--line);margin:30px 0}
+article img{max-width:100%;height:auto;margin:18px 0;border:1px solid var(--line);border-radius:4px}
+.tbl-wrap{overflow-x:auto;margin:18px 0}
+article table{width:100%;border-collapse:collapse;font-size:13.5px}
+article th{text-align:left;font-weight:700;font-size:12px;letter-spacing:.5px;color:var(--muted);padding:8px 10px;border-bottom:1.5px solid var(--line);white-space:nowrap}
+article td{padding:10px;border-bottom:1px solid var(--line);color:var(--ink-2);vertical-align:top}
+article td:first-child{color:var(--ink);font-weight:600;white-space:nowrap}
+.box{border:1px solid var(--line);border-left:3px solid var(--faint);padding:14px 16px;margin:20px 0;background:var(--paper-2);font-size:14px}
+.box b{display:block;font-size:12.5px;letter-spacing:1px;text-transform:uppercase;margin-bottom:6px;color:var(--muted)}
+.box p{font-size:14px;margin-bottom:10px}
+.box p:last-child{margin-bottom:0}
+.box-tip{border-left-color:var(--red)}
+.box-tip b{color:var(--red)}
+.box-warn{border-left-color:var(--orange);background:#FDF7ED}
+.box-warn b{color:#B25A00}
+.pager{display:flex;justify-content:space-between;gap:16px;border-top:1px solid var(--line);margin-top:36px;padding:22px 0 10px;font-size:14px}
+.pager a{border:0;max-width:48%}
+.pager .dir{display:block;font-family:var(--mono);font-size:11px;color:var(--faint);letter-spacing:1px}
+footer{border-top:1px solid var(--line);background:var(--paper-2);padding:34px 0 46px;margin-top:30px}
+.ft{max-width:760px;margin:0 auto;padding:0 26px;font-size:12.5px;color:var(--muted);line-height:2}
+.ft .row{display:flex;flex-wrap:wrap;gap:6px 20px;margin-bottom:10px}
+.ft a{color:var(--muted);border-bottom-color:var(--line)}
+.ft a:hover{color:var(--red)}
+.ft .sep{height:1px;background:var(--line);margin:16px 0}
+.ft .fine{font-size:11.5px;color:var(--faint);line-height:1.9}
+.ft .fine b{color:var(--muted);font-weight:600}
+@media(max-width:620px){main{padding:28px 0 0}article{padding:22px 0}.hd nav{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="hd">
+    <a class="logo" href="/">
+      <svg viewBox="0 0 240 240" aria-hidden="true"><path d="M120 200C70 164 36 128 36 92C36 66 56 54 78 60C96 65 112 80 120 96C128 80 144 65 162 60C184 54 204 66 204 92C204 128 170 164 120 200Z" fill="none" stroke="#C8102E" stroke-width="16" stroke-linejoin="round"/><circle cx="120" cy="124" r="44" fill="#C8102E"/><circle cx="106" cy="120" r="8.5" fill="#FDFBF7"/><circle cx="134" cy="120" r="8.5" fill="#FDFBF7"/></svg>
+      红线 <em>HONGXIAN</em>
+    </a>
+    <nav>
+      <a href="/" class="">项目</a>
+      <a href="/notes/" class="on">笔记</a>
+      <a href="https://github.com/hongxian-dev/hongxian">GitHub</a>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <div class="kicker">技术笔记 / 2026-12-26</div>
+  <h1>六个环境变量写错，服务一声不吭</h1>
+  <p class="lede">把红线服务真实启动 46 次，逐个喂坏 6 个环境变量。记录 PORT 的 8 种落点、true 与 false 为何反着来、空串怎样穿透默认值，最后给一份启动即报错的严格解析器与 27 个坏值横评。</p>
+  <div class="meta">
+    <span>2026.12.26</span>
+    <span>约 2579 字</span>
+    <span>6 分钟</span>
+    <span class="tag">环境变量</span><span class="tag">Node.js</span><span class="tag">配置校验</span><span class="tag">实测</span>
+  </div>
+  <article>
+<p>前十四篇量过验签开销、退出码、冷启动、安装体积、版本漂移、信封校验、路径逃逸、并发写、工具清单 token、变异测试、限速窗口、规范化 JSON、游标分页与限速表。第七篇校验的是请求体里的信封，第六篇查的是版本号，这一篇换到更早的输入面：<strong>进程启动时读的环境变量</strong>。它们不经过任何 schema，服务对它们的态度只有 <code>??</code>、<code>parseInt(...) || 8787</code>、字符串三目和 <code>.toLowerCase()</code>。</p>
+<p>为了不靠读代码猜，本轮把真实 <code>packages/server/dist/index.js</code> 在临时目录里启动了 46 次：每次只改一两个环境变量，记录退出码、stderr、<code>/healthz</code> 返回与落盘目录。所有数字来自 2026-12-26 本次运行，环境为 HEAD <code>79f75f6</code>、Windows x64、Node v24.14.0。</p>
+<h2>先说结论</h2>
+<div class="tbl-wrap"><table><thead><tr><th>方案</th><th>实测结果</th><th>结论</th></tr></thead><tbody><tr><td>现行 <code>parseInt(env.PORT ?? '', 10)</code> 加逻辑或回退</td><td>8 个坏写法里 6 个静默听在别的端口，2 个抛 RangeError 退出 1</td><td>回退把 0 和 NaN 一并吞掉，手误变成另一台服务</td></tr><tr><td>现行发布开关三目</td><td>5 个非约定值各配有无 KEY 共 10 次启动，0 次报错；无 KEY 时 <code>true</code> 得 false，有 KEY 时 <code>false</code> 得 true</td><td>只认精确的 <code>0</code> 或 <code>1</code>，其余全按 auto</td></tr><tr><td>现行 <code>??</code> 默认值</td><td><code>HONGXIAN_SERVER_DATA=&quot;&quot;</code> 正常启动，当前目录直接多出 10 个条目；<code>VERIFY_BASE=&quot;&quot;</code> 健康检查返回空串</td><td>空串不是 <code>undefined</code>，会穿透默认值</td></tr><tr><td>本文严格解析 parseEnv</td><td>同一批 27 个坏值：21 个拒绝并指名变量，6 个规范化，0 个原样放行；4 个合法对照 4/4 通过</td><td>把排错从运行后挪到启动那一秒</td></tr></tbody></table></div>
+<p>读法一句话：<strong>环境变量也是用户输入，只是它不经过 zod。</strong></p>
+<h2>一、实验方法</h2>
+<p>每次用 <code>spawn</code> 起真实服务，工作目录是新的临时目录，环境里删掉 <code>PORT</code>、<code>HONGXIAN_*</code>、<code>RESEND_API_KEY</code>、<code>MAIL_FROM</code>，只留本次要测的值。等 stderr 出现「平台服务已上线」或子进程退出，再请求 <code>GET /healthz</code>（<code>PORT=1e3</code> 那次 <code>fetch</code> 报 <code>bad port</code>，改用裸 TCP connect 确认），最后终止进程、列工作目录、删临时目录。</p>
+<p>46 次启动覆盖 6 个变量：<code>PORT</code>、<code>HONGXIAN_REQUIRE_PUBLISH_VERIFICATION</code>（配 <code>RESEND_API_KEY</code> 的有无）、<code>HONGXIAN_INSTANCE</code>、<code>HONGXIAN_SERVER_DATA</code>、<code>HONGXIAN_PUBLISH_VERIFY_BASE</code>。其中 3 次以退出码 1 结束，43 次成功监听。<code>MAIL_FROM</code> 只透传，本轮没有测它，后面不再提。</p>
+<p>配置相关的源码都在 <code>packages/server/src/index.ts</code> 第 25 至 41 行：</p>
+<pre><code class="language-js">const DATA_DIR = process.env.HONGXIAN_SERVER_DATA ?? './data';
+const PORT = Number.parseInt(process.env.PORT ?? '', 10) || 8787;
+const INSTANCE = process.env.HONGXIAN_INSTANCE ?? 'localhost';
+const RESEND_API_KEY = process.env.RESEND_API_KEY ?? '';
+const MAIL_FROM = process.env.MAIL_FROM ?? '红线 &lt;noreply@mail.hongxian.dev&gt;';
+const VERIFY_BASE = process.env.HONGXIAN_PUBLISH_VERIFY_BASE;
+const REQUIRE_FLAG = (
+  process.env.HONGXIAN_REQUIRE_PUBLISH_VERIFICATION ?? 'auto'
+).toLowerCase();
+const mailer = RESEND_API_KEY
+  ? createResendMailer({ apiKey: RESEND_API_KEY, from: MAIL_FROM })
+  : null;
+const required = REQUIRE_FLAG === '0' ? false
+  : REQUIRE_FLAG === '1' ? true
+  : mailer !== null;</code></pre>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 344" style="width:100%;height:auto;margin:20px 0;border:1px solid #E7E1D6;border-radius:4px;background:#fff">
+  <text x="24" y="26" font-size="15" font-weight="700" fill="#1F2937" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">图 1：PORT 的 8 个坏写法，实测听在哪 / 怎么退出</text>
+  <text x="24" y="46" font-size="11.5" fill="#6B7280" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">同一行 parseInt(env.PORT ?? '', 10) 为 0 时回退 8787；每个输入独立启动一次</text>
+  <text x="34" y="70" font-size="11" fill="#6B7280" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">写法</text>
+  <text x="196" y="70" font-size="11" fill="#6B7280" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">实测落点</text>
+  <text x="302" y="70" font-size="11" fill="#6B7280" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">机制</text>
+
+  <rect x="24" y="80" width="136" height="24" rx="3" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="34" y="96" font-size="12.5" fill="#1F2937" font-family="ui-monospace,Consolas,monospace">PORT=0</text>
+  <rect x="186" y="80" width="96" height="24" rx="3" fill="#FDFBF7" stroke="#F08200"/>
+  <text x="196" y="96" font-size="12.5" fill="#1F2937" font-family="ui-monospace,Consolas,monospace">8787</text>
+  <text x="302" y="96" font-size="12.5" fill="#6B7280" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">0 是假值，被回退逻辑吞掉</text>
+
+  <rect x="24" y="110" width="136" height="24" rx="3" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="34" y="126" font-size="12.5" fill="#1F2937" font-family="ui-monospace,Consolas,monospace">PORT=abc</text>
+  <rect x="186" y="110" width="96" height="24" rx="3" fill="#FDFBF7" stroke="#F08200"/>
+  <text x="196" y="126" font-size="12.5" fill="#1F2937" font-family="ui-monospace,Consolas,monospace">8787</text>
+  <text x="302" y="126" font-size="12.5" fill="#6B7280" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">parseInt 得 NaN，回退默认</text>
+
+  <rect x="24" y="140" width="136" height="24" rx="3" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="34" y="156" font-size="12.5" fill="#1F2937" font-family="ui-monospace,Consolas,monospace">PORT=0x2328</text>
+  <rect x="186" y="140" width="96" height="24" rx="3" fill="#FDFBF7" stroke="#F08200"/>
+  <text x="196" y="156" font-size="12.5" fill="#1F2937" font-family="ui-monospace,Consolas,monospace">8787</text>
+  <text x="302" y="156" font-size="12.5" fill="#6B7280" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">十进制只读到 0，再回退</text>
+
+  <rect x="24" y="170" width="136" height="24" rx="3" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="34" y="186" font-size="12.5" fill="#1F2937" font-family="ui-monospace,Consolas,monospace">PORT=""</text>
+  <rect x="186" y="170" width="96" height="24" rx="3" fill="#FDFBF7" stroke="#F08200"/>
+  <text x="196" y="186" font-size="12.5" fill="#1F2937" font-family="ui-monospace,Consolas,monospace">8787</text>
+  <text x="302" y="186" font-size="12.5" fill="#6B7280" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">空串穿透 ??，parseInt 得 NaN</text>
+
+  <rect x="24" y="200" width="136" height="24" rx="3" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="34" y="216" font-size="12.5" fill="#1F2937" font-family="ui-monospace,Consolas,monospace">PORT=9002abc</text>
+  <rect x="186" y="200" width="96" height="24" rx="3" fill="#FDFBF7" stroke="#F08200"/>
+  <text x="196" y="216" font-size="12.5" fill="#1F2937" font-family="ui-monospace,Consolas,monospace">9002</text>
+  <text x="302" y="216" font-size="12.5" fill="#6B7280" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">前缀截断，后半段被丢弃</text>
+
+  <rect x="24" y="230" width="136" height="24" rx="3" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="34" y="246" font-size="12.5" fill="#1F2937" font-family="ui-monospace,Consolas,monospace">PORT=1e3</text>
+  <rect x="186" y="230" width="96" height="24" rx="3" fill="#FDFBF7" stroke="#F08200"/>
+  <text x="196" y="246" font-size="12.5" fill="#1F2937" font-family="ui-monospace,Consolas,monospace">1</text>
+  <text x="302" y="246" font-size="12.5" fill="#6B7280" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">只读到 1，真的监听 1 端口</text>
+
+  <rect x="24" y="260" width="136" height="24" rx="3" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="34" y="276" font-size="12.5" fill="#1F2937" font-family="ui-monospace,Consolas,monospace">PORT=-1</text>
+  <rect x="186" y="260" width="96" height="24" rx="3" fill="#FDFBF7" stroke="#C8102E"/>
+  <text x="196" y="276" font-size="12.5" fill="#A60F26" font-family="ui-monospace,Consolas,monospace">exit 1</text>
+  <text x="302" y="276" font-size="12.5" fill="#A60F26" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">ERR_SOCKET_BAD_PORT 原始栈</text>
+
+  <rect x="24" y="290" width="136" height="24" rx="3" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="34" y="306" font-size="12.5" fill="#1F2937" font-family="ui-monospace,Consolas,monospace">PORT=70000</text>
+  <rect x="186" y="290" width="96" height="24" rx="3" fill="#FDFBF7" stroke="#C8102E"/>
+  <text x="196" y="306" font-size="12.5" fill="#A60F26" font-family="ui-monospace,Consolas,monospace">exit 1</text>
+  <text x="302" y="306" font-size="12.5" fill="#A60F26" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">超过 65535，同样抛 RangeError</text>
+</svg>
+<h2>二、PORT：一行拆出四种结果</h2>
+<p><code>Number.parseInt(env.PORT ?? '', 10) || 8787</code> 有三道门。<code>??</code> 只管 <code>undefined</code> 与 <code>null</code>；<code>parseInt</code> 只读合法前缀、不认科学计数法里的 <code>e</code>；逻辑或把 <code>0</code> 和 <code>NaN</code> 都当成「没写」。三个特性叠在一起，8 个坏写法得到 4 类结果：</p>
+<div class="tbl-wrap"><table><thead><tr><th>PORT 写成</th><th>实际监听</th><th>退出码</th><th>原因</th></tr></thead><tbody><tr><td><code>&quot;0&quot;</code></td><td>8787</td><td>运行中</td><td>0 是假值，回退默认</td></tr><tr><td><code>&quot;&quot;</code>（空串）</td><td>8787</td><td>运行中</td><td>穿透 <code>??</code>，parseInt 得 NaN</td></tr><tr><td><code>abc</code></td><td>8787</td><td>运行中</td><td>parseInt 得 NaN</td></tr><tr><td><code>0x2328</code></td><td>8787</td><td>运行中</td><td>十进制只读到 0</td></tr><tr><td><code>9002abc</code></td><td>9002</td><td>运行中</td><td>前缀截断，丢掉尾部</td></tr><tr><td><code>1e3</code></td><td>1</td><td>运行中</td><td>只读到 1，监听 1 端口</td></tr><tr><td><code>-1</code></td><td>无</td><td>1</td><td>RangeError，栈直接打屏</td></tr><tr><td><code>70000</code></td><td>无</td><td>1</td><td>同一个 RangeError</td></tr></tbody></table></div>
+<p>两个正常对照：未设得 8787，<code>9001</code> 得 9001，带首尾空格的 <code>&quot; 9003 &quot;</code> 得 9003（<code>parseInt</code> 会跳过前导空白）。</p>
+<p>崩溃那次真实输出如下，注意它发生在监听之前，但数据目录已经建完了：</p>
+<pre><code class="language-text">$ PORT=-1 node packages/server/dist/index.js
+node:net:2099
+    validatePort(options.port, 'options.port');
+    ^
+RangeError [ERR_SOCKET_BAD_PORT]: options.port should be ...
+    at Server.listen (node:net:2099:5)</code></pre>
+<p>每次崩溃退出前，工作目录里都已经出现完整的数据骨架：<code>blocks</code>、<code>cards</code>、<code>identities</code>、<code>limits</code>、<code>mailboxes</code>、<code>publish</code>、<code>publish-challenges</code>、<code>publish-owner</code>、<code>reports</code>、<code>secret</code> 共 10 个条目。因为 <code>new ServerStore(DATA_DIR)</code> 写在 <code>serve()</code> 前面。</p>
+<p>最反直觉的是 <code>PORT=1e3</code>。stderr 原样打印：</p>
+<pre><code class="language-text">[hongxian-server] 平台服务已上线：127.0.0.1:1（实例域名 localhost，数据目录 ./data）</code></pre>
+<p><code>fetch('http://127.0.0.1:1/healthz')</code> 返回 <code>bad port</code>——Node 的 fetch 把端口 1 列进禁用表；换成裸 TCP connect 得到成功，进程确实在监听。运维把 1000 写成 <code>1e3</code> 这种 YAML 风格时，服务不会报错，只会悄悄换一个端口。Linux 上非 root 绑低端口的行为本次未测，这里的结论只覆盖本次 Windows 环境。</p>
+<h2>三、开关：true 与 false 都不是布尔值</h2>
+<p>第 31 行先把值转小写，第 41 行只比较 <code>'0'</code> 和 <code>'1'</code>，其余全落进第三支 <code>mailer !== null</code>。实测矩阵如下（<code>required</code> 取自 <code>/healthz</code> 的 <code>publish.required</code>）：</p>
+<div class="tbl-wrap"><table><thead><tr><th>开关写法</th><th>无 KEY</th><th>有 KEY</th><th>说明</th></tr></thead><tbody><tr><td><code>1</code></td><td>true</td><td>true</td><td>强制开启；无 KEY 时 <code>available</code> 为 false</td></tr><tr><td><code>0</code></td><td>false</td><td>false</td><td>强制关闭；有 KEY 也关</td></tr><tr><td><code>true</code></td><td>false</td><td>true</td><td>不识别，等同 auto</td></tr><tr><td><code>false</code></td><td>false</td><td>true</td><td>有 KEY 时仍为 true，与字面相反</td></tr><tr><td><code>yes</code></td><td>false</td><td>true</td><td>不识别，等同 auto</td></tr><tr><td><code>&quot; 1&quot;</code>（前导空格）</td><td>false</td><td>true</td><td>不等于 <code>1</code>，落进 auto</td></tr><tr><td><code>auto</code> 或未设</td><td>false</td><td>true</td><td>按有无 KEY 决定</td></tr><tr><td><code>AUTO</code></td><td>false</td><td>true</td><td>转小写后按 auto 处理</td></tr></tbody></table></div>
+<p>10 次非约定值启动没有一次报错。两处语义翻转最值得记：公开实例没配 <code>RESEND_API_KEY</code> 时写 <code>=true</code>，<code>required</code> 是 false，发布确认静默关着；配了 KEY 时写 <code>=false</code>，<code>required</code> 反而是 true。只有 <code>0</code> 能关、只有 <code>1</code> 能开。</p>
+<p>开启却无 KEY 的组合至少会喊出来：</p>
+<pre><code class="language-text">[hongxian-server] ⚠️  要求发布确认但没有 RESEND_API_KEY——贴卡会全部返回 503。</code></pre>
+<p>反过来，<code>RESEND_API_KEY</code> 只判断真假：把它设成一个空格，<code>/healthz</code> 同样返回 <code>required:true, available:true</code>，启动日志还写着「发信通道 resend」。本轮没发真实邮件，发信会怎样不在结论里。</p>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 304" style="width:100%;height:auto;margin:20px 0;border:1px solid #E7E1D6;border-radius:4px;background:#fff">
+  <text x="24" y="24" font-size="15" font-weight="700" fill="#1F2937" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">图 2：发布开关只有三支，true / false / yes 都落进第三支</text>
+  <text x="24" y="44" font-size="11.5" fill="#6B7280" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">判定只看 /healthz 的 publish.required；无 KEY 与有 KEY 各启动 9 次，另有空白 KEY 1 次</text>
+
+  <rect x="120" y="54" width="440" height="30" rx="4" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="136" y="74" font-size="12.5" fill="#1F2937" font-family="ui-monospace,Consolas,monospace">REQUIRE_FLAG = (值 ?? 'auto').toLowerCase()</text>
+
+  <line x1="340" y1="84" x2="340" y2="102" stroke="#6B7280" stroke-width="1.5"/>
+  <line x1="124" y1="102" x2="556" y2="102" stroke="#6B7280" stroke-width="1.5"/>
+  <line x1="124" y1="102" x2="124" y2="126" stroke="#6B7280" stroke-width="1.5"/>
+  <line x1="340" y1="102" x2="340" y2="126" stroke="#6B7280" stroke-width="1.5"/>
+  <line x1="556" y1="102" x2="556" y2="126" stroke="#6B7280" stroke-width="1.5"/>
+
+  <rect x="26" y="128" width="196" height="152" rx="4" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="40" y="152" font-size="12" fill="#6B7280" font-family="ui-monospace,Consolas,monospace">=== '0'</text>
+  <text x="40" y="176" font-size="13" font-weight="700" fill="#C8102E" font-family="ui-monospace,Consolas,monospace">required = false</text>
+  <text x="40" y="200" font-size="12" fill="#1F2937" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">配了 KEY 也照样关</text>
+  <text x="40" y="244" font-size="11.5" fill="#6B7280" font-family="ui-monospace,Consolas,monospace">实测 无 KEY：false</text>
+  <text x="40" y="264" font-size="11.5" fill="#6B7280" font-family="ui-monospace,Consolas,monospace">实测 有 KEY：false</text>
+
+  <rect x="242" y="128" width="196" height="152" rx="4" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="256" y="152" font-size="12" fill="#6B7280" font-family="ui-monospace,Consolas,monospace">=== '1'</text>
+  <text x="256" y="176" font-size="13" font-weight="700" fill="#C8102E" font-family="ui-monospace,Consolas,monospace">required = true</text>
+  <text x="256" y="200" font-size="12" fill="#1F2937" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">无 KEY 也开，贴卡 503</text>
+  <text x="256" y="220" font-size="12" fill="#1F2937" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">启动日志会明确警告</text>
+  <text x="256" y="244" font-size="11.5" fill="#6B7280" font-family="ui-monospace,Consolas,monospace">实测 无 KEY：true</text>
+  <text x="256" y="264" font-size="11.5" fill="#6B7280" font-family="ui-monospace,Consolas,monospace">实测 有 KEY：true</text>
+
+  <rect x="458" y="128" width="196" height="152" rx="4" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="472" y="152" font-size="12" fill="#6B7280" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">其他全部</text>
+  <text x="472" y="176" font-size="13" font-weight="700" fill="#C8102E" font-family="ui-monospace,Consolas,monospace">mailer !== null</text>
+  <text x="472" y="200" font-size="11" fill="#A60F26" font-family="ui-monospace,Consolas,monospace">true / false / yes</text>
+  <text x="472" y="220" font-size="11" fill="#A60F26" font-family="ui-monospace,Consolas,monospace">" 1" / AUTO / auto</text>
+  <text x="472" y="244" font-size="11.5" fill="#6B7280" font-family="ui-monospace,Consolas,monospace">实测 无 KEY：false</text>
+  <text x="472" y="264" font-size="11.5" fill="#6B7280" font-family="ui-monospace,Consolas,monospace">实测 有 KEY：true</text>
+</svg>
+<h2>四、实例域名：带上 https:// 就再也匹配不上地址</h2>
+<p><code>INSTANCE</code> 的默认值是 <code>localhost</code>。它同时出现在 <code>/healthz</code> 和投递路由的比对里：</p>
+<pre><code class="language-js">// app.ts 投递前，早于请求体解析
+if (parsed.instance &amp;&amp; parsed.instance !== config.instance) {
+  return c.json({ error: `跨实例投递未开放（v2.1）；本实例域名为 ${config.instance}` }, 400);
+}</code></pre>
+<p>用 44 位合法 base64 的假收件人 <code>opaque@hongxian.dev</code> 发 <code>POST /v2/mailbox/...</code>（请求体 <code>{}</code>，因为域名比对在解析请求体之前），五种写法实测：</p>
+<div class="tbl-wrap"><table><thead><tr><th>INSTANCE 写法</th><th>/healthz 回显</th><th>带域名投递的结果</th><th>结论</th></tr></thead><tbody><tr><td>未设</td><td>localhost</td><td>400 跨实例，本实例域名为 localhost</td><td>默认值只适合本机</td></tr><tr><td><code>hongxian.dev</code></td><td>hongxian.dev</td><td>404 收件人未在本实例注册</td><td>过了域名校验</td></tr><tr><td><code>https://hongxian.dev</code></td><td>原样回显</td><td>400 跨实例，本实例域名为 https://hongxian.dev</td><td>与地址域名永不相等</td></tr><tr><td><code>hongxian.dev/</code></td><td>原样回显</td><td>400 跨实例，本实例域名为 hongxian.dev/</td><td>尾斜杠让它永不相等</td></tr><tr><td>空串</td><td>空串</td><td>400 跨实例，本实例域名为空</td><td>空串穿透 <code>??</code></td></tr></tbody></table></div>
+<p>同一轮里，把地址换成不带 <code>@域名</code> 的裸 opaque_id，五行全都是 404 收件人未在本实例注册——说明带域名那几行的 400 确实来自这一行比对，而不是收件人没注册。<code>hongxian.dev</code> 那行能走到 404，才是通过校验的样子。</p>
+<p>现实里把 <code>HONGXIAN_INSTANCE</code> 写成完整 URL 的概率不低，因为 MCP 客户端里的 <code>instance</code> 参数要的是 <code>https://...</code> 形式；但服务端的 <code>HONGXIAN_INSTANCE</code> 只接受裸域名。写错后健康检查照常 200，只有客户端用 <code>opaque@域名</code> 投递时才会收到 400，错误文本会把配置值原样回显出来。</p>
+<h2>五、空串怎样穿透默认值</h2>
+<p><code>??</code> 只在左值为 <code>undefined</code> 或 <code>null</code> 时取默认值，空串是合法左值。最直观的是数据目录：把它设成空串，启动日志的数据目录部分只剩一个空白，然后当前目录直接出现 10 个条目：</p>
+<pre><code class="language-text">$ HONGXIAN_SERVER_DATA= node packages/server/dist/index.js
+[hongxian-server] 平台服务已上线：127.0.0.1:8787（实例域名 localhost，数据目录 ）</code></pre>
+<p>工作目录实际多出：<code>blocks</code>、<code>cards</code>、<code>identities</code>、<code>limits</code>、<code>mailboxes</code>、<code>publish</code>、<code>publish-challenges</code>、<code>publish-owner</code>、<code>reports</code>、<code>secret</code>，没有外层 <code>data/</code>。对照：未设时在当前目录建 <code>data/</code>；设相对路径 <code>relative-data</code> 时建在 <code>relative-data/</code>；设不存在的多级绝对路径会自动创建。若把 <code>HONGXIAN_SERVER_DATA</code> 指向一个已存在的普通文件，启动在 <code>new ServerStore</code> 就抛 <code>Error: ENOTDIR: not a directory, mkdir '...\blocker.txt\identities'</code>，退出码 1，同样没有提示是哪个环境变量。</p>
+<p>验证页基地址 <code>HONGXIAN_PUBLISH_VERIFY_BASE</code> 的风险在客户端。<code>/healthz</code> 实测：未设回 <code>verify_base: null</code>，空串回 <code>verify_base: &quot;&quot;</code>，无协议回 <code>hongxian.red/publish-verify</code>，带首尾空格原样带回空格。MCP 客户端拼链接的表达式只有一行（<code>tools-plaza.ts:487</code>）：</p>
+<pre><code class="language-js">const base = (info.verify_base ?? `${instance}/publish-verify/`).replace(/\/?$/, '/');</code></pre>
+<p>把实测到的四个值代进这行表达式（<code>n=NONCE</code>），结果如下：</p>
+<pre><code class="language-text">null   -&gt; &quot;https://api.hongxian.dev/publish-verify/?n=NONCE&quot;
+&quot;&quot;     -&gt; &quot;/?n=NONCE&quot;
+无协议 -&gt; &quot;hongxian.red/publish-verify/?n=NONCE&quot;</code></pre>
+<p>带首尾空格的值则原样拼成 <code> https://hongxian.red/publish-verify /?n=NONCE</code>，空格跑到主机名前后。空串不是 <code>null</code>，<code>??</code> 不会回退，链接直接变成根路径 <code>/?n=...</code>；无协议的值在聊天里看起来像普通相对地址。服务端启动时对 <code>HONGXIAN_PUBLISH_VERIFY_BASE</code> 不做任何校验，只负责把值塞进 <code>/healthz</code>。</p>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 354" style="width:100%;height:auto;margin:20px 0;border:1px solid #E7E1D6;border-radius:4px;background:#fff">
+  <text x="24" y="24" font-size="15" font-weight="700" fill="#1F2937" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">图 3：空串不触发 ?? 默认值，三处各自落到哪里</text>
+  <text x="24" y="44" font-size="11.5" fill="#6B7280" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">把变量设为空字符串（不是未设置）后，真实启动与 /healthz 的返回</text>
+
+  <rect x="20" y="56" width="640" height="86" rx="4" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="36" y="78" font-size="13" fill="#A60F26" font-family="ui-monospace,Consolas,monospace">HONGXIAN_SERVER_DATA=""</text>
+  <text x="36" y="102" font-size="11.5" fill="#1F2937" font-family="ui-monospace,Consolas,monospace">cwd 直接多出 10 个条目：blocks cards identities</text>
+  <text x="36" y="120" font-size="11.5" fill="#1F2937" font-family="ui-monospace,Consolas,monospace">limits mailboxes publish reports secret（无 data/ 外层）</text>
+  <text x="420" y="82" font-size="12.5" fill="#1F2937" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">空串绕过 ??，10 个目录</text>
+  <text x="420" y="102" font-size="12.5" fill="#1F2937" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">直接建在当前目录</text>
+
+  <rect x="20" y="152" width="640" height="86" rx="4" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="36" y="174" font-size="13" fill="#A60F26" font-family="ui-monospace,Consolas,monospace">HONGXIAN_PUBLISH_VERIFY_BASE=""</text>
+  <text x="36" y="198" font-size="11.5" fill="#1F2937" font-family="ui-monospace,Consolas,monospace">/healthz 返回 "verify_base":""</text>
+  <text x="36" y="216" font-size="11.5" fill="#6B7280" font-family="ui-monospace,Consolas,monospace">客户端 tools-plaza.ts:487 用 ?? 取基址</text>
+  <text x="420" y="178" font-size="12.5" fill="#1F2937" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">?? 只认 null，空串不回退</text>
+  <text x="420" y="198" font-size="12.5" fill="#A60F26" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">链接掉成根路径 /?n=...</text>
+
+  <rect x="20" y="248" width="640" height="86" rx="4" fill="#FDFBF7" stroke="#E7E1D6"/>
+  <text x="36" y="270" font-size="13" fill="#A60F26" font-family="ui-monospace,Consolas,monospace">HONGXIAN_INSTANCE=""</text>
+  <text x="36" y="294" font-size="11.5" fill="#1F2937" font-family="ui-monospace,Consolas,monospace">/healthz 返回 "instance":""</text>
+  <text x="36" y="312" font-size="11" fill="#1F2937" font-family="ui-monospace,Consolas,monospace">POST /v2/mailbox/opaque@hongxian.dev 返回 400</text>
+  <text x="420" y="274" font-size="12.5" fill="#1F2937" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">地址校验拿空串比较</text>
+  <text x="420" y="294" font-size="12.5" fill="#1F2937" font-family="-apple-system,'PingFang SC','Microsoft YaHei',sans-serif">错误里的域名也是空的</text>
+</svg>
+<h2>六、把校验搬到启动前</h2>
+<p>修法不是把 <code>??</code> 一个个换成别的东西，而是把环境变量当请求体：启动时统一解析，把错误一次收齐，逐条指名变量，然后退出。下面是本轮验证过的 <code>parseEnv</code>（与实验里跑的同一份，只折了一行长代码）：</p>
+<pre><code class="language-js">import { existsSync, statSync } from 'node:fs';
+
+export function parseEnv(env) {
+  const errors = [];
+  const bad = (name, why) =&gt; errors.push({ name, why });
+  const out = {};
+
+  const port = env.PORT;
+  if (port === undefined) out.PORT = 8787;
+  else if (!/^\d+$/.test(port.trim())) {
+    bad('PORT', `须为 1..65535 的纯数字，收到 &quot;${port}&quot;`);
+  } else if (+port &lt; 1 || +port &gt; 65535) {
+    bad('PORT', `须为 1..65535，收到 ${port}`);
+  } else out.PORT = +port;
+
+  const inst = env.HONGXIAN_INSTANCE;
+  if (inst === undefined) out.INSTANCE = 'localhost';
+  else if (!/^[a-zA-Z0-9.-]{1,253}$/.test(inst)) {
+    bad('HONGXIAN_INSTANCE', `只填裸域名，收到 &quot;${inst}&quot;`);
+  } else out.INSTANCE = inst.toLowerCase();
+
+  const rawFlag = env.HONGXIAN_REQUIRE_PUBLISH_VERIFICATION;
+  const flag = (rawFlag ?? 'auto').trim().toLowerCase();
+  if (!['auto', '0', '1'].includes(flag)) {
+    bad(
+      'HONGXIAN_REQUIRE_PUBLISH_VERIFICATION',
+      `只接受 auto/0/1，收到 &quot;${rawFlag}&quot;`,
+    );
+  } else out.REQUIRE_FLAG = flag;
+
+  const rawKey = env.RESEND_API_KEY;
+  if (rawKey !== undefined &amp;&amp; rawKey.trim() === '') {
+    bad('RESEND_API_KEY', '是空白字符串；要禁用请删掉这个变量');
+  } else out.RESEND_API_KEY = (rawKey ?? '').trim();
+
+  const base = env.HONGXIAN_PUBLISH_VERIFY_BASE;
+  if (base === undefined) out.VERIFY_BASE = null;
+  else if (!/^https:\/\/[^\s]+$/.test(base.trim())) {
+    bad('HONGXIAN_PUBLISH_VERIFY_BASE', `须为 https 完整地址，收到 &quot;${base}&quot;`);
+  } else out.VERIFY_BASE = base.trim();
+
+  const dir = env.HONGXIAN_SERVER_DATA;
+  if (dir === undefined) out.DATA_DIR = './data';
+  else if (dir.trim() === '') {
+    bad('HONGXIAN_SERVER_DATA', '为空字符串；请写具体目录');
+  } else if (existsSync(dir) &amp;&amp; !statSync(dir).isDirectory()) {
+    bad('HONGXIAN_SERVER_DATA', `已存在但不是目录：${dir}`);
+  } else out.DATA_DIR = dir;
+
+  return { ok: errors.length === 0, config: out, errors };
+}</code></pre>
+<p>拿前面实测的 27 个坏值（8 个 PORT、10 个开关组合、4 个 INSTANCE、2 个 DATA_DIR、3 个 VERIFY_BASE）逐个喂给 <code>parseEnv</code>，另外挑 4 个合法写法做对照：</p>
+<pre><code class="language-text">total 27  rejected 21  normalized 6  acceptedAsIs 0  validOK 4 / 4</code></pre>
+<p>21 个直接拒绝，报错长这样：<code>PORT: 须为 1..65535 的纯数字，收到 &quot;1e3&quot;</code>；<code>HONGXIAN_REQUIRE_PUBLISH_VERIFICATION: 只接受 auto/0/1，收到 &quot;true&quot;</code>；<code>HONGXIAN_SERVER_DATA: 已存在但不是目录：C:/Windows/win.ini</code>。剩下 6 个是规范化后放行：<code>&quot; 1&quot;</code> 去空格成 <code>1</code>（有无 KEY 各一条），<code>AUTO</code> 转小写（同样两条），<code>Hongxian.dev</code> 转小写，带空格的 <code>VERIFY_BASE</code> 去空格，共 6 条，与日志一致。</p>
+<p>这组检查除 <code>existsSync</code> 与 <code>statSync</code> 两次只读系统调用外都是纯函数，不联网、不读数据目录内容；接进服务入口时放在 <code>new ServerStore</code> 之前，按 <code>ok</code> 决定是否继续，把 <code>errors</code> 一次性打印后 <code>process.exit(1)</code> 即可。</p>
+<p>要诚实说明边界：这 27 个坏值就是本轮实测发现的失败输入，解析器是照着它们写的对照实现，所以 21/21 与 4/4 只能说明这份清单能被完全覆盖，不是对所有配置错误的普适证明。<code>parseEnv</code> 目前只在临时目录验证过，没有接进仓库的服务入口；接入时记得在 <code>new ServerStore()</code> 之前调用，别让建目录先跑。</p>
+<p>最后是两条老问题，这次实验又碰上了：<code>??</code> 不挡空串，逻辑或回退不挡 0，字符串三目不认布尔。环境变量和 HTTP 请求体、协议信封一样，是进程的输入边界；在边界上省掉的校验，会在半小时后的 stderr 里加倍还回来。</p>
+  </article>
+  <div class="pager"><span></span><a href="/notes/2026-12-25-cursor-pagination-invalidation.html" style="text-align:right"><span class="dir">更早的一篇 →</span>游标指向的卡被撤掉后，广场分页从头再来</a></div>
+</main>
+<footer>
+  <div class="ft">
+    <div class="row">
+      <a href="/">项目说明</a>
+      <a href="/notes/">全部笔记</a>
+      <a href="https://github.com/hongxian-dev/hongxian">GitHub</a>
+      <a href="mailto:hello@hongxian.dev">hello@hongxian.dev</a>
+    </div>
+    <div class="sep"></div>
+    <div class="fine">
+      <b>备案信息</b>　<a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener">沪ICP备2026058718号</a><br>
+      本站为个人技术笔记站点，非经营性，不提供交互式服务，不收集访客个人信息。<br>
+      页面零外部请求：无统计脚本、无第三方字体、无 Cookie。　代码 MIT 许可，协议规范 CC-BY-SA 4.0
+    </div>
+  </div>
+</footer>
+</body>
+</html>

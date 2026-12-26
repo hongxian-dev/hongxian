@@ -102,9 +102,16 @@ footer{border-top:1px solid var(--line);background:var(--paper-2);padding:34px 0
   <div class="kicker">INDEX / 全部笔记</div>
   <h1>技术笔记</h1>
   <p class="lede">这里记录 AI Agent 工程里实际踩到的问题：判断依据、实测数据、以及为什么最后选了某一种做法。每篇都尽量能复现。</p>
-  <div class="meta"><span>共 14 篇</span><span>持续更新</span></div>
+  <div class="meta"><span>共 15 篇</span><span>持续更新</span></div>
   <article>
     <ul class="arch">
+      <li>
+        <a href="/notes/2026-12-26-env-config-silent-fallback.html">
+          <span class="d">2026.12.26</span>
+          <span class="t">六个环境变量写错，服务一声不吭</span>
+          <span class="s">把红线服务真实启动 46 次，逐个喂坏 6 个环境变量。记录 PORT 的 8 种落点、true 与 false 为何反着来、空串怎样穿透默认值，最后给一份启动即报错的严格解析器与 27 个坏值横评。</span>
+        </a>
+      </li>
       <li>
         <a href="/notes/2026-12-25-cursor-pagination-invalidation.html">
           <span class="d">2026.12.25</span>
